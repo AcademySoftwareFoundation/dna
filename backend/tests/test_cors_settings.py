@@ -22,7 +22,7 @@ from dna.cors_settings import get_cors_middleware_kwargs
             None,
             ["https://app.example.com"],
             None,
-            False,
+            True,
         ),
         (
             "https://a.com, https://b.com/",
@@ -30,7 +30,7 @@ from dna.cors_settings import get_cors_middleware_kwargs
             None,
             ["https://a.com", "https://b.com"],
             None,
-            False,
+            True,
         ),
         (
             "",

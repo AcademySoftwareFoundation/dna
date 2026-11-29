@@ -234,6 +234,7 @@ class TestDraftNoteEndpoints:
         try:
             response = client.put(
                 "/playlists/10/versions/100/draft-notes/user@example.com",
+                headers={"Authorization": "Bearer user@example.com"},
                 json={
                     "content": "Updated content",
                     "subject": "Updated subject",
@@ -271,6 +272,7 @@ class TestDraftNoteEndpoints:
         try:
             response = client.put(
                 "/playlists/10/versions/100/draft-notes/user@example.com",
+                headers={"Authorization": "Bearer user@example.com"},
                 json={
                     "content": "Note with links",
                     "links": [

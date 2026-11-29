@@ -26,7 +26,9 @@ def get_cors_middleware_kwargs() -> dict[str, Any]:
         allow_origin_regex = r".*"
     elif raw:
         allow_origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
-        allow_credentials = False
+        # Explicit origins only: the browser may then send the HttpOnly
+        # refresh cookie. Credentials are never combined with a wildcard.
+        allow_credentials = True
     elif cloud_run:
         allow_origins = []
         allow_credentials = False

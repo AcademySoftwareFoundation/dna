@@ -22,6 +22,9 @@ from dna.auth_providers.auth_provider_base import (
     session_expires_at,
 )
 
+_USER_FIELDS = "id,login,email,name,sg_status_list"
+_ACTIVE_STATUS = "act"
+
 
 class ShotgridAuthProvider(AuthProviderBase):
     """Authenticate against ShotGrid using the password / refresh_token grants."""
@@ -131,24 +134,13 @@ class ShotgridAuthProvider(AuthProviderBase):
             "login": attributes.get("login"),
             "email": attributes.get("email"),
             "name": attributes.get("name"),
+            "status": attributes.get("sg_status_list"),
         }
-
-    def _user_by_login(self, token: str, login: str) -> dict[str, Any]:
-        encoded = quote(login, safe="")
-        url = (
-            f"{self.site_url}/api/v1.1/entity/human_users"
-            f"?filter[login]={encoded}&fields=id,login,email,name"
-        )
-        payload = self._get_json(url, token)
-        record = self._record_from_jsonapi(payload)
-        if not record or not record.get("email"):
-            raise ValueError(f"ShotGrid user not found for login: {login}")
-        return record
 
     def _user_by_id(self, token: str, user_id: str) -> dict[str, Any]:
         url = (
-            f"{self.site_url}/api/v1.1/entity/human_users/{user_id}"
-            f"?fields=id,login,email,name"
+            f"{self.site_url}/api/v1.1/entity/human_users/{quote(user_id, safe='')}"
+            f"?fields={_USER_FIELDS}"
         )
         payload = self._get_json(url, token)
         record = self._record_from_jsonapi(payload)
@@ -158,8 +150,7 @@ class ShotgridAuthProvider(AuthProviderBase):
 
     def _current_user(self, token: str) -> dict[str, Any]:
         url = (
-            f"{self.site_url}/api/v1.1/entity/human_users/me"
-            f"?fields=id,login,email,name"
+            f"{self.site_url}/api/v1.1/entity/human_users/me" f"?fields={_USER_FIELDS}"
         )
         payload = self._get_json(url, token)
         record = self._record_from_jsonapi(payload)
@@ -182,26 +173,39 @@ class ShotgridAuthProvider(AuthProviderBase):
 
     @classmethod
     def _user_id_from_jwt(cls, token: str) -> Optional[str]:
+        """Read the HumanUser id the token was issued for.
+
+        The signature is not verified here: the id is only used to fetch the
+        user with the same token, which ShotGrid validates. A generic ``sub``
+        is not trusted, since the wrong id would sign in as someone else.
+        """
         jwt_claims = cls._jwt_payload(token)
         if not jwt_claims:
             return None
-        nested = jwt_claims.get("payload")
-        nested_user_id = nested.get("user_id") if isinstance(nested, dict) else None
         user_obj = jwt_claims.get("user")
-        user_obj_id = user_obj.get("id") if isinstance(user_obj, dict) else None
-        user_id = (
-            jwt_claims.get("user_id")
-            or jwt_claims.get("sub")
-            or nested_user_id
-            or user_obj_id
-        )
+        if isinstance(user_obj, dict) and user_obj.get("type") == "HumanUser":
+            user_id = user_obj.get("id")
+        else:
+            nested = jwt_claims.get("payload")
+            user_id = jwt_claims.get("user_id") or (
+                nested.get("user_id") if isinstance(nested, dict) else None
+            )
         return str(user_id) if user_id is not None else None
+
+    def token_expires_at(self, token: str) -> Optional[float]:
+        """Return the token's ``exp`` claim (unix seconds) when present."""
+        exp = (self._jwt_payload(token) or {}).get("exp")
+        return float(exp) if isinstance(exp, (int, float)) else None
 
     def _principal_from_user(self, user: dict[str, Any]) -> AuthPrincipal:
         email = user.get("email")
-        login = user.get("login") or (email.split("@", 1)[0] if email else None)
+        # Used as sudo_as_login, so never derived from the email.
+        login = user.get("login")
         if not email or not login:
             raise ValueError("ShotGrid user missing email or login")
+        status = user.get("status")
+        if status is not None and status != _ACTIVE_STATUS:
+            raise ValueError("ShotGrid account is not active")
         return AuthPrincipal(
             email=email,
             login=login,
@@ -238,12 +242,8 @@ class ShotgridAuthProvider(AuthProviderBase):
         if auth_token:
             data["auth_token"] = auth_token
         payload = self._request_token(data)
-        access_token = payload["access_token"]
-        try:
-            principal = self.validate_token(access_token)
-        except ValueError:
-            user = self._user_by_login(access_token, username)
-            principal = self._principal_from_user(user)
+        # Identity comes from the issued token, never the typed username.
+        principal = self.validate_token(payload["access_token"])
         return self._session_from_token_payload(payload, principal)
 
     def refresh(self, refresh_token: str) -> AuthSession:

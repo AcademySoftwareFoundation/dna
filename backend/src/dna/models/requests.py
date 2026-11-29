@@ -357,14 +357,6 @@ class AuthLoginRequest(BaseModel):
     )
 
 
-class AuthRefreshRequest(BaseModel):
-    """Refresh-token exchange for providers that support it."""
-
-    model_config = _examples({"refresh_token": "sg-refresh-token"})
-
-    refresh_token: str = Field(description="Refresh token from a prior login")
-
-
 class AuthPrincipalResponse(BaseModel):
     """Authenticated caller returned by auth endpoints."""
 
@@ -372,15 +364,16 @@ class AuthPrincipalResponse(BaseModel):
     login: str
     provider: str
     name: Optional[str] = None
+    user_id: Optional[str] = Field(
+        default=None,
+        description="The user's id in the auth provider (ShotGrid HumanUser id)",
+    )
 
 
 class AuthSessionResponse(BaseModel):
     """Session returned by login and refresh."""
 
     token: str = Field(description="Access token to send as Authorization Bearer")
-    refresh_token: Optional[str] = Field(
-        default=None, description="Refresh token when the provider issues one"
-    )
     expires_in: Optional[int] = Field(
         default=None, description="Access token lifetime in seconds"
     )

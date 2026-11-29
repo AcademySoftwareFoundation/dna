@@ -271,6 +271,48 @@ The React app will be available at `http://localhost:5173`.
 
 ---
 
+## Authentication
+
+Local development uses `AUTH_PROVIDER=none`: sign in with any email, no
+password. To sign in with ShotGrid instead:
+
+1. Each user completes the one-time
+   [Flow Account Setup](https://academysoftwarefoundation.github.io/dna/docs/2-account-setup):
+   bind an Autodesk Personal Access Token in Flow and enable Legacy Login.
+   DNA's password field takes the **legacy password**.
+2. Get a ShotGrid **script** (Admin → Scripts) for the backend. Every request
+   runs through it with `sudo_as_login` set to the signed-in user, so
+   ShotGrid applies that user's own permissions; the script must be allowed
+   to use `sudo_as_login`.
+3. In `backend/docker-compose.local.yml` set:
+
+   ```yaml
+   - AUTH_PROVIDER=shotgrid
+   - PRODTRACK_PROVIDER=shotgrid
+   - SHOTGRID_URL=https://yoursite.shotgrid.autodesk.com
+   - SHOTGRID_SCRIPT_NAME=your-script-name
+   - SHOTGRID_API_KEY=your-script-key
+   - CORS_ALLOWED_ORIGINS=http://localhost:5173
+   ```
+
+4. In `frontend/packages/app/.env` set `VITE_AUTH_PROVIDER=shotgrid`, then
+   restart the backend and the frontend.
+
+Quick check:
+
+```bash
+curl http://localhost:8000/health     # {"status":"healthy","shotgrid":true}
+curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8000/models   # 401
+```
+
+Then sign in at http://localhost:5173. A reload keeps you signed in and
+reopens your playlist; signing out in one tab signs out every tab. If
+`/health` answers 503 with `"shotgrid": false`, the script name or key is
+wrong. See [Authentication](https://academysoftwarefoundation.github.io/dna/api/authentication)
+for the full flow.
+
+---
+
 ## Environment Variables Reference
 
 ### Backend API (`api` service)
@@ -295,6 +337,13 @@ The React app will be available at `http://localhost:5173`.
 | `GEMINI_URL` | No | `https://generativelanguage.googleapis.com/v1beta/openai/` | Override the Gemini OpenAI-compatible base URL |
 | `DNA_ENABLE_TRANSCRIPT_PUBLISH` | No | `false` | Set to `true` to enable `POST /playlists/{id}/publish-transcript`. When off, the endpoint returns 404. |
 | `SHOTGRID_TRANSCRIPT_ENTITY` | No | `CustomEntity01` | ShotGrid custom entity slot used when publishing transcripts. Match whichever `CustomEntityNN` the site admin has enabled. |
+| `AUTH_PROVIDER` | No | `none` | `none`, `google` or `shotgrid`; must match the frontend's `VITE_AUTH_PROVIDER` |
+| `CORS_ALLOWED_ORIGINS` | For ShotGrid sign-in | - | Comma-separated frontend origins, so the browser can send the refresh cookie; never `*` with ShotGrid |
+| `AUTH_TOKEN_CACHE_SECONDS` | No | `60` | How long a validated token is reused before checking it with the auth provider again |
+| `ACCESS_CHECK_CACHE_SECONDS` | No | `60` | How long a user's access to a playlist or project is reused before asking ShotGrid again |
+| `REFRESH_COOKIE_SAMESITE` | No | `strict` | `strict`, `lax` or `none` (frontend and API on different sites; requires a Secure cookie) |
+| `REFRESH_COOKIE_SECURE` | No | `true` | Browsers treat `http://localhost` as secure, so the default works locally |
+| `SG_STARTUP_CHECK_TIMEOUT` | No | `10` | Seconds to wait for the startup check of the ShotGrid script account |
 | `PYTHONUNBUFFERED` | No | `1` | Disable Python output buffering |
 
 ### Vexa Service (`vexa` service)

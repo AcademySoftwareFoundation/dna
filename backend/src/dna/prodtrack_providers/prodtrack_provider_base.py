@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import os
+import threading
+from collections import OrderedDict
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable, Iterator, Optional
 
 if TYPE_CHECKING:
     from dna.models.entity import EntityBase, Playlist, Project, User, Version
@@ -13,6 +16,18 @@ class UserNotFoundError(Exception):
     """Raised when a user is not found in the production tracking system."""
 
     pass
+
+
+class ProdtrackPermissionError(Exception):
+    """The tracker denied the signed-in user access to a resource (HTTP 403)."""
+
+
+class ProdtrackAuthError(Exception):
+    """The tracker rejected the impersonated user, e.g. deactivated (HTTP 401)."""
+
+
+class ProdtrackUnavailableError(Exception):
+    """The tracker errored or could not be reached (HTTP 503)."""
 
 
 class ProdtrackProviderBase:
@@ -408,8 +423,14 @@ class ProdtrackProviderBase:
         raise NotImplementedError("Subclasses must implement this method.")
 
 
-def get_prodtrack_provider() -> ProdtrackProviderBase:
-    """Get the production tracking provider."""
+def get_prodtrack_provider(sudo_login: Optional[str] = None) -> ProdtrackProviderBase:
+    """Get the production tracking provider.
+
+    Args:
+        sudo_login: Tracking-system login to act as (ShotGrid
+            ``sudo_as_login``). Without it the provider acts as the script
+            account.
+    """
     provider_type = os.getenv("PRODTRACK_PROVIDER", "shotgrid")
 
     if provider_type == "mock":
@@ -429,6 +450,49 @@ def get_prodtrack_provider() -> ProdtrackProviderBase:
             )
         from dna.prodtrack_providers.shotgrid import ShotgridProvider
 
-        return ShotgridProvider()
+        if sudo_login is not None and not sudo_login.strip():
+            raise ValueError("sudo_login must be a non-empty login")
+        return ShotgridProvider(sudo_user=sudo_login)
 
     raise ValueError(f"Unknown production tracking provider: {provider_type}")
+
+
+class UserScopedProviderPool:
+    """Keeps idle user-scoped providers per login for reuse.
+
+    Opening a ShotGrid connection costs a round trip and a TLS handshake.
+    Each provider serves one request at a time (``shotgun_api3`` connections
+    are not thread-safe), and one whose request failed is discarded.
+    """
+
+    def __init__(
+        self,
+        factory: Callable[[str], ProdtrackProviderBase],
+        max_idle_per_user: int = 4,
+        max_users: int = 1000,
+    ) -> None:
+        self._factory = factory
+        self._max_idle_per_user = max_idle_per_user
+        self._max_users = max_users
+        self._idle: OrderedDict[str, list[ProdtrackProviderBase]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    @contextlib.contextmanager
+    def acquire(self, login: str) -> Iterator[ProdtrackProviderBase]:
+        """Lend a provider acting as ``login`` for the duration of the block."""
+        if not login or not login.strip():
+            raise ValueError("A login is required for a user-scoped provider")
+        with self._lock:
+            idle = self._idle.get(login)
+            provider = idle.pop() if idle else None
+        if provider is None:
+            provider = self._factory(login)
+        yield provider
+        # Reached only when the block finished without an exception.
+        with self._lock:
+            idle = self._idle.setdefault(login, [])
+            if len(idle) < self._max_idle_per_user:
+                idle.append(provider)
+            self._idle.move_to_end(login)
+            while len(self._idle) > self._max_users:
+                self._idle.popitem(last=False)

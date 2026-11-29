@@ -30,6 +30,8 @@ UNAUTHENTICATED_PATHS = {
     ("get", "/transcription/extension/health"),
     ("post", "/auth/login"),
     ("post", "/auth/refresh"),
+    # Clears the refresh cookie; must work after the access token expired.
+    ("post", "/auth/logout"),
 }
 
 

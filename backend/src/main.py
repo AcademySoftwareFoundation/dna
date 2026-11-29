@@ -1,21 +1,27 @@
 """FastAPI application entry point."""
 
+import asyncio
+import functools
 import hmac
+import json
 import logging
 import os
 import shutil
 import uuid
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Optional, cast
+from typing import Annotated, Iterator, Optional, cast
 
 from auth_helpers import (
     CurrentUserDep,
     SelfUserDep,
+    auth_enabled,
+    authenticate_ws_principal,
     authenticate_ws_token,
     get_auth_provider_cached,
 )
 from auth_helpers import router as auth_router
+from auth_helpers import with_auth
 from fastapi import (
     Depends,
     FastAPI,
@@ -27,9 +33,14 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
+from shotgun_api3 import Fault as SGFault
 
+from dna.auth.email import emails_match
+from dna.auth.ttl_cache import TTLCache
+from dna.auth_providers.auth_provider_base import AuthPrincipal
 from dna.cors_settings import get_cors_middleware_kwargs
 from dna.events import EventType, get_event_publisher
 from dna.glossary_config import (
@@ -88,14 +99,20 @@ from dna.models import (
     UserSettingsUpdate,
     Version,
 )
+from dna.models.draft_note import is_attachment_id
 from dna.models.entity import ENTITY_MODELS, EntityBase
 from dna.models.transcription import DEFAULT_TRANSCRIPTION_LANGUAGE
 from dna.note_prompt_config import get_default_note_prompt
 from dna.openapi_schema import error_responses, install_openapi_extras
 from dna.prodtrack_providers.prodtrack_provider_base import (
+    ProdtrackAuthError,
+    ProdtrackPermissionError,
     ProdtrackProviderBase,
+    ProdtrackUnavailableError,
+    UserScopedProviderPool,
     get_prodtrack_provider,
 )
+from dna.prodtrack_providers.shotgrid import classify_sg_fault
 from dna.qc.qc_runner import run_qc_checks_for_draft
 from dna.storage_providers.storage_provider_base import (
     StorageProviderBase,
@@ -286,6 +303,49 @@ app.include_router(auth_router)
 app.add_middleware(CORSMiddleware, **get_cors_middleware_kwargs())
 
 
+# -----------------------------------------------------------------------------
+# Production tracker errors: map refusals and outages to 401, 403 and 503
+# -----------------------------------------------------------------------------
+
+
+@app.exception_handler(SGFault)
+async def _handle_shotgrid_fault(request: Request, exc: SGFault):
+    """Answer a raw ShotGrid Fault with 401, 403 or 503."""
+    classified = classify_sg_fault(exc)
+    if isinstance(classified, ProdtrackPermissionError):
+        return await _handle_prodtrack_permission_error(request, classified)
+    if isinstance(classified, ProdtrackAuthError):
+        return await _handle_prodtrack_auth_error(request, classified)
+    logger.warning("ShotGrid fault: %s", exc)
+    return await _handle_prodtrack_unavailable(request, classified)
+
+
+@app.exception_handler(ProdtrackPermissionError)
+async def _handle_prodtrack_permission_error(
+    _request: Request, exc: ProdtrackPermissionError
+):
+    """The tracker denied the user access to the resource: 403."""
+    return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+
+@app.exception_handler(ProdtrackAuthError)
+async def _handle_prodtrack_auth_error(_request: Request, exc: ProdtrackAuthError):
+    """The tracker rejected the user, e.g. deactivated: 401."""
+    return JSONResponse(
+        status_code=401,
+        content={"detail": str(exc)},
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+@app.exception_handler(ProdtrackUnavailableError)
+async def _handle_prodtrack_unavailable(
+    _request: Request, exc: ProdtrackUnavailableError
+):
+    """The tracker errored or could not be reached: 503."""
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
 # Security headers middleware
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
@@ -295,7 +355,9 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-XSS-Protection"] = "1; mode=block"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    if request.url.scheme == "https":
+    # Behind a TLS-terminating proxy the scheme is in X-Forwarded-Proto.
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",")[0]
+    if request.url.scheme == "https" or forwarded_proto.strip() == "https":
         response.headers["Strict-Transport-Security"] = (
             "max-age=31536000; includeSubDomains"
         )
@@ -309,8 +371,43 @@ async def add_security_headers(request: Request, call_next):
 
 @lru_cache
 def get_prodtrack_provider_cached() -> ProdtrackProviderBase:
-    """Get or create the production tracking provider singleton."""
+    """Script-account provider, for background work and public data only."""
     return get_prodtrack_provider()
+
+
+def user_scoped_prodtrack_enabled() -> bool:
+    """Whether requests run in ShotGrid as the signed-in user (sudo_as_login).
+
+    Only ShotGrid sign-in yields a ShotGrid login; other providers keep the
+    script account.
+    """
+    return (
+        os.getenv("AUTH_PROVIDER", "none").lower() == "shotgrid"
+        and os.getenv("PRODTRACK_PROVIDER", "shotgrid") == "shotgrid"
+    )
+
+
+@lru_cache
+def get_user_provider_pool() -> UserScopedProviderPool:
+    """Pool of providers acting as individual users."""
+    return UserScopedProviderPool(
+        lambda login: get_prodtrack_provider(sudo_login=login)
+    )
+
+
+def get_request_prodtrack_provider(
+    current_user: CurrentUserDep,
+    script_provider: Annotated[
+        ProdtrackProviderBase, Depends(get_prodtrack_provider_cached)
+    ],
+) -> Iterator[ProdtrackProviderBase]:
+    """Provider for this request, acting as the signed-in user."""
+    if not user_scoped_prodtrack_enabled():
+        yield script_provider
+        return
+    _require_login(current_user)
+    with get_user_provider_pool().acquire(current_user.login) as provider:
+        yield provider
 
 
 @lru_cache
@@ -332,8 +429,14 @@ def get_llm_provider_cached() -> LLMProviderBase:
 
 
 ProdtrackProviderDep = Annotated[
+    ProdtrackProviderBase, Depends(get_request_prodtrack_provider)
+]
+
+# For public data only, such as the site's version status list.
+ScriptProdtrackProviderDep = Annotated[
     ProdtrackProviderBase, Depends(get_prodtrack_provider_cached)
 ]
+
 
 StorageProviderDep = Annotated[
     StorageProviderBase, Depends(get_storage_provider_cached)
@@ -358,13 +461,135 @@ TranscriptionServiceDep = Annotated[
 
 
 # -----------------------------------------------------------------------------
+# Access control
+# -----------------------------------------------------------------------------
+
+
+def _require_login(current_user: AuthPrincipal) -> None:
+    """401 when the session has no ShotGrid login to act as."""
+    if not current_user.login:
+        raise HTTPException(
+            status_code=401,
+            detail="No ShotGrid login for this session. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+@lru_cache
+def get_access_cache() -> TTLCache[bool]:
+    """Recent successful access checks, keyed by (login, type, id)."""
+    return TTLCache(
+        ttl_seconds=float(os.getenv("ACCESS_CHECK_CACHE_SECONDS", "60")),
+        max_entries=int(os.getenv("ACCESS_CHECK_CACHE_MAX_ENTRIES", "50000")),
+    )
+
+
+def _require_entity_access(
+    current_user: AuthPrincipal, entity_type: str, entity_id: str
+) -> None:
+    """403 unless the user can see the entity in ShotGrid.
+
+    Guards DNA's own data, which is keyed by ShotGrid ids but not protected
+    by ShotGrid. The lookup runs as the user, so ShotGrid's permissions decide.
+    """
+    if not user_scoped_prodtrack_enabled():
+        return
+    _require_login(current_user)
+    key = (current_user.login, entity_type, str(entity_id))
+    cache = get_access_cache()
+    if cache.get(key):
+        return
+    with get_user_provider_pool().acquire(current_user.login) as provider:
+        try:
+            provider.get_entity(entity_type, entity_id, resolve_links=False)
+        except ValueError as e:
+            raise HTTPException(
+                status_code=403,
+                detail=f"You don't have access to this {entity_type}.",
+            ) from e
+    cache.put(key, True)
+
+
+async def _require_meeting_access(
+    current_user: AuthPrincipal,
+    meeting_id: str,
+    storage: StorageProviderBase,
+) -> None:
+    """Check access through the playlist that dispatched the meeting's bot."""
+    if not user_scoped_prodtrack_enabled():
+        return
+    metadata = await storage.get_playlist_metadata_by_meeting_id(meeting_id)
+    if metadata is None:
+        raise HTTPException(status_code=404, detail="Meeting not found")
+    await _require_playlist_access_async(current_user, str(metadata.playlist_id))
+
+
+async def _require_playlist_access_async(
+    current_user: AuthPrincipal, playlist_id: str
+) -> None:
+    """:func:`_require_entity_access` for a playlist, off the event loop."""
+    await run_in_threadpool(
+        _require_entity_access, current_user, "playlist", playlist_id
+    )
+
+
+def require_playlist_access(playlist_id: str, current_user: CurrentUserDep) -> None:
+    """403 unless the signed-in user can see the playlist in the tracker."""
+    _require_entity_access(current_user, "playlist", playlist_id)
+
+
+def require_project_access(project_id: str, current_user: CurrentUserDep) -> None:
+    """403 unless the signed-in user can see the project in the tracker."""
+    _require_entity_access(current_user, "project", project_id)
+
+
+# -----------------------------------------------------------------------------
 # Lifecycle events
 # -----------------------------------------------------------------------------
+
+
+# Results of the startup checks, reported by GET /health.
+_startup_checks: dict[str, bool] = {}
+
+
+def _verify_shotgrid_script_credentials() -> bool:
+    """Whether the ShotGrid script account can sign in.
+
+    Returns False instead of raising, so a ShotGrid outage during a deploy
+    does not crash-loop the service.
+    """
+    try:
+        from dna.prodtrack_providers.shotgrid import ShotgridProvider
+
+        ShotgridProvider().sg.find_one("HumanUser", [], ["id"])
+    except Exception as exc:
+        logger.critical(
+            "ShotGrid script credentials failed verification (%s). Check "
+            "SHOTGRID_URL, SHOTGRID_SCRIPT_NAME and SHOTGRID_API_KEY.",
+            type(exc).__name__,
+        )
+        return False
+    logger.info("ShotGrid script credentials verified.")
+    return True
+
+
+async def _run_startup_checks() -> None:
+    if os.getenv("PRODTRACK_PROVIDER", "shotgrid") != "shotgrid":
+        return
+    try:
+        _startup_checks["shotgrid"] = await asyncio.wait_for(
+            asyncio.to_thread(_verify_shotgrid_script_credentials),
+            timeout=float(os.getenv("SG_STARTUP_CHECK_TIMEOUT", "10")),
+        )
+    except asyncio.TimeoutError:
+        logger.critical("ShotGrid script credential check timed out.")
+        _startup_checks["shotgrid"] = False
 
 
 @app.on_event("startup")
 async def startup_event():
     """Initialize services on startup."""
+    await _run_startup_checks()
     service = get_transcription_service()
     await service.init_providers()
     storage = service.storage_provider
@@ -402,12 +627,20 @@ async def root():
     "/health",
     tags=["Health"],
     summary="Health check",
-    description="Check if the API is running and healthy.",
+    description=(
+        "Check if the API is running and can serve: reports `shotgrid` "
+        "(the startup check of the script account) when ShotGrid is the "
+        "tracking provider, and answers 503 while any check fails."
+    ),
     response_description="Health status of the API",
 )
-async def health():
-    """Health check endpoint for monitoring and load balancers."""
-    return {"status": "healthy"}
+async def health(response: Response):
+    """Readiness probe for monitoring and load balancers."""
+    checks = dict(_startup_checks)
+    healthy = all(checks.values())
+    if not healthy:
+        response.status_code = 503
+    return {"status": "healthy" if healthy else "degraded", **checks}
 
 
 @app.post(
@@ -445,6 +678,13 @@ ATTACHMENT_STORE_DIR = Path(os.getenv("ATTACHMENT_STORE_DIR", "/tmp/dna_attachme
 ATTACHMENT_STORE_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _attachment_dir(attachment_id: str) -> Path:
+    """Directory of a staged attachment; 404 unless the id is a UUID."""
+    if not is_attachment_id(attachment_id):
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    return ATTACHMENT_STORE_DIR / attachment_id
+
+
 @app.post(
     "/api/attachments",
     tags=["Attachments"],
@@ -468,6 +708,7 @@ ATTACHMENT_STORE_DIR.mkdir(parents=True, exist_ok=True)
         }
     },
 )
+@with_auth
 async def upload_attachment(
     _: CurrentUserDep,
     file: UploadFile = File(...),
@@ -476,7 +717,11 @@ async def upload_attachment(
     attachment_id = str(uuid.uuid4())
     dest_dir = ATTACHMENT_STORE_DIR / attachment_id
     dest_dir.mkdir(parents=True)
-    filename = file.filename or "attachment"
+    # Keep only the final name component: a client-supplied name such as
+    # "../../x" must not write outside this attachment's directory.
+    filename = Path(file.filename or "").name
+    if filename in ("", ".", ".."):
+        filename = "attachment"
     dest_path = dest_dir / filename
     with dest_path.open("wb") as f:
         shutil.copyfileobj(file.file, f)
@@ -490,9 +735,10 @@ async def upload_attachment(
     response_class=FileResponse,
     responses=error_responses(404),
 )
+@with_auth
 async def get_attachment(attachment_id: str, _: CurrentUserDep) -> FileResponse:
     """Return the image file for a staged attachment by ID."""
-    attachment_dir = ATTACHMENT_STORE_DIR / attachment_id
+    attachment_dir = _attachment_dir(attachment_id)
     if not attachment_dir.exists():
         raise HTTPException(status_code=404, detail="Attachment not found")
     files = list(attachment_dir.iterdir())
@@ -520,9 +766,10 @@ async def get_attachment(attachment_id: str, _: CurrentUserDep) -> FileResponse:
         **error_responses(404),
     },
 )
+@with_auth
 async def delete_attachment(attachment_id: str, _: CurrentUserDep) -> dict:
     """Delete a staged attachment by ID."""
-    attachment_dir = ATTACHMENT_STORE_DIR / attachment_id
+    attachment_dir = _attachment_dir(attachment_id)
     if not attachment_dir.exists():
         raise HTTPException(status_code=404, detail="Attachment not found")
     shutil.rmtree(attachment_dir)
@@ -554,6 +801,36 @@ async def get_mock_thumbnail(version_id: str):
 # -----------------------------------------------------------------------------
 
 
+WS_AUTH_TIMEOUT_SECONDS = 10
+
+
+async def _authenticate_ws_first_message(
+    websocket: WebSocket,
+) -> Optional[AuthPrincipal]:
+    """Read ``{"type": "auth", "token": ...}`` and return the token's user."""
+    try:
+        raw = await asyncio.wait_for(
+            websocket.receive_text(), timeout=WS_AUTH_TIMEOUT_SECONDS
+        )
+        message = json.loads(raw)
+    except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
+        return None
+    if not isinstance(message, dict) or message.get("type") != "auth":
+        return None
+    token = message.get("token")
+    if not isinstance(token, str) or not token:
+        return None
+    return await run_in_threadpool(authenticate_ws_principal, token)
+
+
+async def _can_see_playlist(principal: AuthPrincipal, playlist_id: str) -> bool:
+    try:
+        await _require_playlist_access_async(principal, playlist_id)
+    except HTTPException:
+        return False
+    return True
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
     """WebSocket endpoint for real-time event streaming.
@@ -573,7 +850,17 @@ async def websocket_endpoint(websocket: WebSocket):
     event_publisher = get_event_publisher()
     ws_manager = event_publisher.ws_manager
 
-    await ws_manager.connect(websocket)
+    await websocket.accept()
+    can_see_playlist = None
+    if auth_enabled():
+        # The token comes in the first message: a URL would end up in logs.
+        principal = await _authenticate_ws_first_message(websocket)
+        if principal is None:
+            await websocket.close(code=1008, reason="unauthorized")
+            return
+        can_see_playlist = functools.partial(_can_see_playlist, principal)
+
+    await ws_manager.connect(websocket, accept=False, can_see_playlist=can_see_playlist)
     try:
         while True:
             try:
@@ -626,6 +913,7 @@ def _require_entity_type(entity_type: str) -> str:
     response_model=Version,
     responses=error_responses(404),
 )
+@with_auth
 async def get_version(
     version_id: str,
     provider: ProdtrackProviderDep,
@@ -648,12 +936,14 @@ async def get_version(
 
 @app.get(
     "/playlist/{playlist_id}",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Playlists"],
     summary="Get a playlist by ID",
     description="Retrieve playlist information including linked versions.",
     response_model=Playlist,
     responses=error_responses(404),
 )
+@with_auth
 async def get_playlist(
     playlist_id: str,
     provider: ProdtrackProviderDep,
@@ -682,6 +972,7 @@ async def get_playlist(
     response_model=Shot,
     responses=error_responses(404),
 )
+@with_auth
 async def get_shot(
     shot_id: str,
     provider: ProdtrackProviderDep,
@@ -710,6 +1001,7 @@ async def get_shot(
     response_model=Asset,
     responses=error_responses(404),
 )
+@with_auth
 async def get_asset(
     asset_id: str,
     provider: ProdtrackProviderDep,
@@ -738,6 +1030,7 @@ async def get_asset(
     response_model=Task,
     responses=error_responses(404),
 )
+@with_auth
 async def get_task(
     task_id: str,
     provider: ProdtrackProviderDep,
@@ -766,6 +1059,7 @@ async def get_task(
     response_model=Note,
     responses=error_responses(404),
 )
+@with_auth
 async def get_note(
     note_id: str,
     provider: ProdtrackProviderDep,
@@ -799,6 +1093,7 @@ async def get_note(
     ),
     response_model=list[SchemaField],
 )
+@with_auth
 async def get_entity_schema(
     entity_type: str,
     provider: ProdtrackProviderDep,
@@ -838,6 +1133,7 @@ async def get_entity_schema(
     ),
     response_model=EntityBase,
 )
+@with_auth
 async def update_entity(
     entity_type: str,
     entity_id: str,
@@ -928,6 +1224,7 @@ def _create_stub_entity(entity_type: str, entity_id: str) -> EntityBase:
     status_code=201,
     responses=error_responses(400),
 )
+@with_auth
 async def create_note(
     request: CreateNoteRequest, provider: ProdtrackProviderDep, _: CurrentUserDep
 ) -> Note:
@@ -970,6 +1267,7 @@ async def create_note(
     response_model=list[EntityBase],
     responses=error_responses(400),
 )
+@with_auth
 async def find_entities(
     request: FindRequest, provider: ProdtrackProviderDep, _: CurrentUserDep
 ) -> list[EntityBase]:
@@ -1000,6 +1298,7 @@ async def find_entities(
     response_model=dict[str, list[SearchResult]],
     responses=error_responses(400),
 )
+@with_auth
 async def search_entities(
     request: SearchRequest, provider: ProdtrackProviderDep, _: CurrentUserDep
 ) -> dict[str, list[SearchResult]]:
@@ -1034,7 +1333,7 @@ async def search_entities(
     responses=error_responses(400),
 )
 async def get_version_statuses(
-    provider: ProdtrackProviderDep,
+    provider: ScriptProdtrackProviderDep,
     project_id: Optional[str] = None,
 ) -> list[StatusOption]:
     """Get valid status options for versions."""
@@ -1053,14 +1352,17 @@ async def get_version_statuses(
     response_model=UpdateVersionStatusResponse,
     responses=error_responses(400, 502),
 )
+@with_auth
 async def update_version_status(
     version_id: str,
     request: UpdateVersionStatusRequest,
     provider: ProdtrackProviderDep,
     storage: StorageProviderDep,
-    _: CurrentUserDep,
+    current_user: CurrentUserDep,
 ) -> UpdateVersionStatusResponse:
     """Update the status of a version without publishing a note."""
+    if request.playlist_id is not None:
+        await _require_playlist_access_async(current_user, request.playlist_id)
     try:
         success = provider.update_version_status(version_id, request.status)
     except ValueError as e:
@@ -1087,6 +1389,7 @@ async def update_version_status(
     response_model=User,
     responses=error_responses(404),
 )
+@with_auth
 async def get_user_by_email(
     user_email: str, provider: ProdtrackProviderDep, _: CurrentUserDep
 ) -> User:
@@ -1112,10 +1415,11 @@ async def get_user_by_email(
         "provider: an unknown email returns 404."
     ),
     response_model=list[Project],
-    responses=error_responses(404),
+    responses=error_responses(403, 404),
 )
+@with_auth
 async def get_projects_for_user(
-    user_email: str, provider: ProdtrackProviderDep, _: CurrentUserDep
+    user_email: str, provider: ProdtrackProviderDep, _: SelfUserDep
 ) -> list[Project]:
     """Get projects for a user by their email address."""
     try:
@@ -1126,12 +1430,14 @@ async def get_projects_for_user(
 
 @app.get(
     "/projects/{project_id}/playlists",
+    dependencies=[Depends(require_project_access)],
     tags=["Playlists"],
     summary="Get playlists for a project",
     description="Retrieve all playlists for the specified project.",
     response_model=list[Playlist],
     responses=error_responses(404),
 )
+@with_auth
 async def get_playlists_for_project(
     project_id: str, provider: ProdtrackProviderDep, _: CurrentUserDep
 ) -> list[Playlist]:
@@ -1144,12 +1450,14 @@ async def get_playlists_for_project(
 
 @app.post(
     "/projects/{project_id}/playlists",
+    dependencies=[Depends(require_project_access)],
     tags=["Playlists"],
     summary="Create a playlist",
     description="Create a new playlist in the production tracking system.",
     response_model=Playlist,
     responses=error_responses(400, 404),
 )
+@with_auth
 async def create_playlist(
     project_id: str,
     request: CreatePlaylistRequest,
@@ -1168,6 +1476,7 @@ async def create_playlist(
 
 @app.get(
     "/projects/{project_id}/glossary",
+    dependencies=[Depends(require_project_access)],
     tags=["Project Glossary"],
     summary="Get a project's glossary",
     description=(
@@ -1176,6 +1485,7 @@ async def create_playlist(
     ),
     response_model=ProjectGlossary,
 )
+@with_auth
 async def get_project_glossary(
     project_id: str,
     provider: StorageProviderDep,
@@ -1199,11 +1509,13 @@ async def get_project_glossary(
 
 @app.put(
     "/projects/{project_id}/glossary",
+    dependencies=[Depends(require_project_access)],
     tags=["Project Glossary"],
     summary="Create or update a project's glossary",
     description="Save the production-specific glossary for a project.",
     response_model=ProjectGlossary,
 )
+@with_auth
 async def upsert_project_glossary(
     project_id: str,
     data: ProjectGlossaryUpdate,
@@ -1216,12 +1528,14 @@ async def upsert_project_glossary(
 
 @app.get(
     "/playlists/{playlist_id}/versions",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Versions"],
     summary="Get versions for a playlist",
     description="Retrieve all versions in the specified playlist.",
     response_model=list[Version],
     responses=error_responses(404),
 )
+@with_auth
 async def get_versions_for_playlist(
     playlist_id: str, provider: ProdtrackProviderDep, _: CurrentUserDep
 ) -> list[Version]:
@@ -1234,12 +1548,14 @@ async def get_versions_for_playlist(
 
 @app.post(
     "/playlists/{playlist_id}/versions",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Playlists"],
     summary="Add a version to a playlist",
     description="Add an existing version to a playlist.",
     response_model=Version,
     responses=error_responses(404),
 )
+@with_auth
 async def add_version_to_playlist(
     playlist_id: str,
     request: AddVersionToPlaylistRequest,
@@ -1257,6 +1573,7 @@ async def add_version_to_playlist(
 
 @app.post(
     "/playlists/{playlist_id}/publish-notes",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Publishing"],
     summary="Publish draft notes",
     description=(
@@ -1275,6 +1592,7 @@ async def add_version_to_playlist(
     ),
     response_model=PublishNotesResponse,
 )
+@with_auth
 async def publish_notes(
     playlist_id: str,
     request: PublishNotesRequest,
@@ -1329,6 +1647,10 @@ async def publish_notes(
     def _upload_attachments(sg_note_id: str, attachment_ids: list[str]) -> None:
         """Upload staged attachment files to a ShotGrid note and clean up local files."""
         for attachment_id in attachment_ids:
+            # Drafts saved before ids were validated may hold any string.
+            if not is_attachment_id(attachment_id):
+                logger.warning("Skipping invalid attachment id on a draft")
+                continue
             attachment_dir = ATTACHMENT_STORE_DIR / attachment_id
             if not attachment_dir.exists():
                 continue
@@ -1480,6 +1802,7 @@ def _transcript_publish_enabled() -> bool:
 
 @app.post(
     "/playlists/{playlist_id}/publish-transcript",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Publishing", "Transcription"],
     summary="Publish a version's captured transcript",
     description=(
@@ -1491,6 +1814,7 @@ def _transcript_publish_enabled() -> bool:
     response_model=PublishTranscriptResponse,
     responses=error_responses(404, 422, 500, 501, 502),
 )
+@with_auth
 async def publish_transcript(
     playlist_id: str,
     request: PublishTranscriptRequest,
@@ -1649,6 +1973,7 @@ async def publish_transcript(
 
 @app.get(
     "/playlists/{playlist_id}/published-transcripts",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Publishing", "Transcription"],
     summary="List a playlist's published transcripts",
     description=(
@@ -1657,6 +1982,7 @@ async def publish_transcript(
     ),
     response_model=list[PublishedTranscriptSummary],
 )
+@with_auth
 async def get_published_transcripts(
     playlist_id: str,
     storage: StorageProviderDep,
@@ -1756,6 +2082,7 @@ async def _sync_published_notes(
 
 @app.get(
     "/playlists/{playlist_id}/draft-notes",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Draft Notes"],
     summary="Get all draft notes for a playlist",
     description=(
@@ -1766,6 +2093,7 @@ async def _sync_published_notes(
     ),
     response_model=list[DraftNote],
 )
+@with_auth
 async def get_playlist_draft_notes(
     playlist_id: str,
     provider: StorageProviderDep,
@@ -1780,11 +2108,13 @@ async def get_playlist_draft_notes(
 
 @app.get(
     "/playlists/{playlist_id}/versions/{version_id}/draft-notes",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Draft Notes"],
     summary="Get all draft notes for a version",
     description="Retrieve all users' draft notes for the specified playlist/version.",
     response_model=list[DraftNote],
 )
+@with_auth
 async def get_all_draft_notes(
     playlist_id: str,
     version_id: str,
@@ -1797,11 +2127,13 @@ async def get_all_draft_notes(
 
 @app.get(
     "/playlists/{playlist_id}/versions/{version_id}/draft-notes/{user_email}",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Draft Notes"],
     summary="Get draft note for a user",
     description="Retrieve a specific user's draft note for the playlist/version.",
     response_model=Optional[DraftNote],
 )
+@with_auth
 async def get_draft_note(
     playlist_id: str,
     version_id: str,
@@ -1815,6 +2147,7 @@ async def get_draft_note(
 
 @app.put(
     "/playlists/{playlist_id}/versions/{version_id}/draft-notes/{user_email}",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Draft Notes"],
     summary="Create or update a draft note",
     description=(
@@ -1824,27 +2157,33 @@ async def get_draft_note(
     ),
     response_model=DraftNote,
 )
+@with_auth
 async def upsert_draft_note(
     playlist_id: str,
     version_id: str,
     user_email: str,
     data: DraftNoteUpdate,
     provider: StorageProviderDep,
-    _: CurrentUserDep,
+    _: SelfUserDep,
 ) -> DraftNote:
-    """Create or update a user's draft note."""
+    """Create or update the caller's own draft note.
+
+    Owner-only, because publishing creates the note in the owner's name.
+    """
 
     return await provider.upsert_draft_note(user_email, playlist_id, version_id, data)
 
 
 @app.delete(
     "/playlists/{playlist_id}/versions/{version_id}/draft-notes/{user_email}",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Draft Notes"],
     summary="Delete a draft note",
     description="Delete a user's draft note for the playlist/version.",
     response_model=bool,
     responses=error_responses(404),
 )
+@with_auth
 async def delete_draft_note(
     playlist_id: str,
     version_id: str,
@@ -1866,11 +2205,13 @@ async def delete_draft_note(
 
 @app.get(
     "/playlists/{playlist_id}/metadata",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Playlist Metadata"],
     summary="Get playlist metadata",
     description="Retrieve metadata for a playlist including in-review version and meeting ID.",
     response_model=Optional[PlaylistMetadata],
 )
+@with_auth
 async def get_playlist_metadata(
     playlist_id: str,
     provider: StorageProviderDep,
@@ -1882,6 +2223,7 @@ async def get_playlist_metadata(
 
 @app.put(
     "/playlists/{playlist_id}/metadata",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Playlist Metadata"],
     summary="Create or update playlist metadata",
     description=(
@@ -1896,6 +2238,7 @@ async def get_playlist_metadata(
     response_model=PlaylistMetadata,
     responses=error_responses(400, 404, 409),
 )
+@with_auth
 async def upsert_playlist_metadata(
     playlist_id: str,
     data: PlaylistMetadataUpdate,
@@ -1947,12 +2290,14 @@ async def upsert_playlist_metadata(
 
 @app.delete(
     "/playlists/{playlist_id}/metadata",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Playlist Metadata"],
     summary="Delete playlist metadata",
     description="Delete metadata for a playlist.",
     response_model=bool,
     responses=error_responses(404),
 )
+@with_auth
 async def delete_playlist_metadata(
     playlist_id: str,
     provider: StorageProviderDep,
@@ -2023,6 +2368,7 @@ def _empty_user_settings_response(user_email: str) -> UserSettingsResponse:
     response_model=UserSettingsResponse,
     responses=error_responses(403),
 )
+@with_auth
 async def get_user_settings(
     user_email: str,
     provider: StorageProviderDep,
@@ -2043,6 +2389,7 @@ async def get_user_settings(
     response_model=UserSettingsResponse,
     responses=error_responses(403),
 )
+@with_auth
 async def upsert_user_settings(
     user_email: str,
     data: UserSettingsUpdate,
@@ -2062,6 +2409,7 @@ async def upsert_user_settings(
     response_model=bool,
     responses=error_responses(403, 404),
 )
+@with_auth
 async def delete_user_settings(
     user_email: str,
     provider: StorageProviderDep,
@@ -2081,6 +2429,7 @@ async def delete_user_settings(
     response_model=list[NoteQCCheck],
     responses=error_responses(403),
 )
+@with_auth
 async def list_qc_checks(
     user_email: str,
     storage_provider: StorageProviderDep,
@@ -2098,6 +2447,7 @@ async def list_qc_checks(
     status_code=201,
     responses=error_responses(403),
 )
+@with_auth
 async def create_qc_check(
     user_email: str,
     data: NoteQCCheckCreate,
@@ -2115,6 +2465,7 @@ async def create_qc_check(
     response_model=NoteQCCheck,
     responses=error_responses(403, 404),
 )
+@with_auth
 async def update_qc_check(
     user_email: str,
     check_id: str,
@@ -2136,6 +2487,7 @@ async def update_qc_check(
     status_code=204,
     responses=error_responses(403, 404),
 )
+@with_auth
 async def delete_qc_check(
     user_email: str,
     check_id: str,
@@ -2150,6 +2502,7 @@ async def delete_qc_check(
 
 @app.post(
     "/playlists/{playlist_id}/versions/{version_id}/run-qc-checks",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Note QC"],
     summary="Run note QC checks for a draft",
     description=(
@@ -2160,6 +2513,7 @@ async def delete_qc_check(
     ),
     response_model=RunQCChecksResponse,
 )
+@with_auth
 async def run_qc_checks(
     playlist_id: str,
     version_id: str,
@@ -2216,14 +2570,16 @@ async def run_qc_checks(
     status_code=201,
     responses=error_responses(400),
 )
+@with_auth
 async def dispatch_bot(
     request: DispatchBotRequest,
     transcription_provider: TranscriptionProviderDep,
     storage_provider: StorageProviderDep,
     transcription_service: TranscriptionServiceDep,
-    _: CurrentUserDep,
+    current_user: CurrentUserDep,
 ) -> BotSession:
     """Dispatch a transcription bot to a meeting."""
+    await _require_playlist_access_async(current_user, request.playlist_id)
     try:
         session = await transcription_provider.dispatch_bot(
             platform=request.platform,
@@ -2277,13 +2633,16 @@ async def dispatch_bot(
     response_model=bool,
     responses=error_responses(400),
 )
+@with_auth
 async def stop_bot(
     platform: Platform,
     meeting_id: str,
     transcription_provider: TranscriptionProviderDep,
-    _: CurrentUserDep,
+    storage: StorageProviderDep,
+    current_user: CurrentUserDep,
 ) -> bool:
     """Stop a transcription bot."""
+    await _require_meeting_access(current_user, meeting_id, storage)
     try:
         event_publisher = get_event_publisher()
         await event_publisher.publish(
@@ -2308,13 +2667,16 @@ async def stop_bot(
     response_model=BotStatus,
     responses=error_responses(400),
 )
+@with_auth
 async def get_bot_status(
     platform: Platform,
     meeting_id: str,
     transcription_provider: TranscriptionProviderDep,
-    _: CurrentUserDep,
+    storage: StorageProviderDep,
+    current_user: CurrentUserDep,
 ) -> BotStatus:
     """Get the status of a transcription bot."""
+    await _require_meeting_access(current_user, meeting_id, storage)
     try:
         return await transcription_provider.get_bot_status(platform, meeting_id)
     except Exception as e:
@@ -2329,13 +2691,16 @@ async def get_bot_status(
     response_model=Transcript,
     responses=error_responses(400),
 )
+@with_auth
 async def get_transcript(
     platform: Platform,
     meeting_id: str,
     transcription_provider: TranscriptionProviderDep,
-    _: CurrentUserDep,
+    storage: StorageProviderDep,
+    current_user: CurrentUserDep,
 ) -> Transcript:
     """Get the transcript for a meeting."""
+    await _require_meeting_access(current_user, meeting_id, storage)
     try:
         return await transcription_provider.get_transcript(platform, meeting_id)
     except Exception as e:
@@ -2344,12 +2709,14 @@ async def get_transcript(
 
 @app.get(
     "/transcription/segments/{playlist_id}/{version_id}",
+    dependencies=[Depends(require_playlist_access)],
     tags=["Transcription"],
     summary="Get segments for a version",
     description="Get all stored transcript segments for a specific playlist version.",
     response_model=list[StoredSegment],
     responses=error_responses(400),
 )
+@with_auth
 async def get_segments_for_version(
     playlist_id: str,
     version_id: str,
@@ -2374,6 +2741,7 @@ async def get_segments_for_version(
     response_model=TranscriptionLanguagesResponse,
     responses=error_responses(400),
 )
+@with_auth
 async def get_transcription_languages(
     transcription_provider: TranscriptionProviderDep,
     _: CurrentUserDep,
@@ -2464,7 +2832,12 @@ async def extension_transcription_ingest(websocket: WebSocket):
         return
 
     token = websocket.query_params.get("token")
-    user_email = authenticate_ws_token(token)
+    principal: Optional[AuthPrincipal] = None
+    if not auth_enabled():
+        user_email = authenticate_ws_token(token)
+    else:
+        principal = await run_in_threadpool(authenticate_ws_principal, token)
+        user_email = principal.email if principal else None
     if user_email is None:
         await websocket.close(code=1008, reason="unauthorized")
         return
@@ -2493,6 +2866,15 @@ async def extension_transcription_ingest(websocket: WebSocket):
                 continue
 
             if msg_type in ("transcript", None):
+                playlist_id = message.get("playlist_id")
+                if principal is not None and (
+                    playlist_id is None
+                    or not await _can_see_playlist(principal, str(playlist_id))
+                ):
+                    await websocket.send_json(
+                        {"type": "error", "error": "forbidden", "ts": message.get("ts")}
+                    )
+                    continue
                 try:
                     stored = await service.ingest_extension_transcript(message)
                     await websocket.send_json(
@@ -2533,6 +2915,7 @@ async def extension_transcription_ingest(websocket: WebSocket):
         }
     },
 )
+@with_auth
 async def get_available_models(
     llm_provider: LLMProviderDep,
     _: CurrentUserDep,
@@ -2578,14 +2961,19 @@ def _build_full_prompt(
     response_model=GenerateNoteResponse,
     responses=error_responses(400),
 )
+@with_auth
 async def generate_note(
     request: GenerateNoteRequest,
     storage_provider: StorageProviderDep,
     prodtrack_provider: ProdtrackProviderDep,
     llm_provider: LLMProviderDep,
-    _: CurrentUserDep,
+    current_user: CurrentUserDep,
 ) -> GenerateNoteResponse:
     """Generate an AI-powered note suggestion."""
+    # The response contains the user's private note prompt.
+    if auth_enabled() and not emails_match(request.user_email, current_user.email):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    await _require_playlist_access_async(current_user, request.playlist_id)
     try:
         user_settings = await storage_provider.get_user_settings(request.user_email)
         prompt = (

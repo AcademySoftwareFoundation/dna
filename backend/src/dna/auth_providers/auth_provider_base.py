@@ -110,6 +110,11 @@ class AuthProviderBase(ABC):
         if not emails_match(principal.email, requested_identity):
             raise IdentityMismatchError("Identity does not match authenticated user")
 
+    def token_expires_at(self, token: str) -> Optional[float]:
+        """When ``token`` expires (unix seconds), if the provider knows."""
+        del token
+        return None
+
     def get_user_email(self, token: str) -> str:
         """Extract the user email from a token."""
         principal = self.validate_token(token)

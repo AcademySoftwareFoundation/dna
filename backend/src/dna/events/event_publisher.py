@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from typing import Any, Callable, Coroutine
+from typing import Any, Awaitable, Callable, Coroutine, Optional
 
 from fastapi import WebSocket
 
@@ -13,6 +13,18 @@ logger = logging.getLogger(__name__)
 
 EventCallback = Callable[[EventType, dict[str, Any]], Coroutine[Any, Any, None]]
 
+# Decides whether a connection may receive events for a playlist id.
+PlaylistFilter = Callable[[str], Awaitable[bool]]
+
+
+def _event_playlist_id(message: dict[str, Any]) -> Optional[str]:
+    """The playlist an event concerns: flat (transcripts) or in ``payload``."""
+    playlist_id = message.get("playlist_id")
+    if playlist_id is None and isinstance(message.get("payload"), dict):
+        playlist_id = message["payload"].get("playlist_id")
+    return None if playlist_id is None else str(playlist_id)
+
+
 _publisher: "EventPublisher | None" = None
 
 
@@ -20,14 +32,26 @@ class WebSocketManager:
     """Manages WebSocket connections for broadcasting events."""
 
     def __init__(self):
-        self._connections: set[WebSocket] = set()
+        # Each connection maps to the filter deciding which playlists' events
+        # it may receive; None means every event (authentication disabled).
+        self._connections: dict[WebSocket, Optional[PlaylistFilter]] = {}
         self._lock = asyncio.Lock()
 
-    async def connect(self, websocket: WebSocket) -> None:
-        """Register a new WebSocket connection."""
-        await websocket.accept()
+    async def connect(
+        self,
+        websocket: WebSocket,
+        accept: bool = True,
+        can_see_playlist: Optional[PlaylistFilter] = None,
+    ) -> None:
+        """Register a WebSocket connection, accepting it unless already accepted.
+
+        With ``can_see_playlist``, events tied to a playlist are sent to this
+        connection only when it returns True for that playlist id.
+        """
+        if accept:
+            await websocket.accept()
         async with self._lock:
-            self._connections.add(websocket)
+            self._connections[websocket] = can_see_playlist
         logger.info(
             "WebSocket client connected. Total connections: %d", len(self._connections)
         )
@@ -35,7 +59,7 @@ class WebSocketManager:
     async def disconnect(self, websocket: WebSocket) -> None:
         """Remove a WebSocket connection."""
         async with self._lock:
-            self._connections.discard(websocket)
+            self._connections.pop(websocket, None)
         logger.info(
             "WebSocket client disconnected. Total connections: %d",
             len(self._connections),
@@ -47,12 +71,22 @@ class WebSocketManager:
             return
 
         message_json = json.dumps(message)
+        playlist_id = _event_playlist_id(message)
         disconnected: list[WebSocket] = []
 
         async with self._lock:
-            connections = list(self._connections)
+            connections = list(self._connections.items())
 
-        for websocket in connections:
+        for websocket, can_see_playlist in connections:
+            if playlist_id is not None and can_see_playlist is not None:
+                try:
+                    allowed = await can_see_playlist(playlist_id)
+                except Exception:
+                    # Fail closed: if access cannot be confirmed, do not send.
+                    logger.warning("Playlist access check failed for an event")
+                    allowed = False
+                if not allowed:
+                    continue
             try:
                 await websocket.send_text(message_json)
             except Exception as e:
@@ -62,7 +96,7 @@ class WebSocketManager:
         if disconnected:
             async with self._lock:
                 for ws in disconnected:
-                    self._connections.discard(ws)
+                    self._connections.pop(ws, None)
             logger.info(
                 "Removed %d disconnected clients. Total connections: %d",
                 len(disconnected),

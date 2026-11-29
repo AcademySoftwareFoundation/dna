@@ -11,6 +11,7 @@ import {
   clearAuthSession,
   readAuthSession,
   writeAuthSession,
+  type AuthSessionDto,
   type AuthSessionUser,
 } from '@dna/core';
 import { apiHandler } from '../api';
@@ -241,62 +242,125 @@ interface ShotgridAuthProviderInnerProps {
   children: ReactNode;
 }
 
+const REFRESH_RETRY_DELAY_MS = 1000;
+
+/** Signs every open tab out together. */
+const AUTH_CHANNEL_NAME = 'dna-auth';
+const SIGNED_OUT_MESSAGE = 'signed-out';
+
+function responseStatus(error: unknown): number | undefined {
+  return (error as { response?: { status?: number } })?.response?.status;
+}
+
+function isUnauthorized(error: unknown): boolean {
+  return responseStatus(error) === 401;
+}
+
+/** Refused, as opposed to the backend being briefly unreachable. */
+function isSessionRejected(error: unknown): boolean {
+  const status = responseStatus(error);
+  return status === 401 || status === 403;
+}
+
+/**
+ * Refresh using the HttpOnly cookie. Refresh tokens are single-use: if another
+ * tab rotated it first, the browser now holds the new cookie, so retry once.
+ */
+async function refreshFromCookie(): Promise<AuthSessionDto> {
+  try {
+    return await apiHandler.refreshAuth();
+  } catch (error) {
+    if (!isUnauthorized(error)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, REFRESH_RETRY_DELAY_MS));
+    return apiHandler.refreshAuth();
+  }
+}
+
+/**
+ * ShotGrid sign-in. The access token stays in memory; the refresh token is an
+ * HttpOnly cookie, used to restore the session on page load.
+ */
 function ShotgridAuthProviderInner({
   children,
 }: ShotgridAuthProviderInnerProps) {
-  const { user, token, setSession, clearSession } = useStoredSession();
-  const [isLoading, setIsLoading] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  // True until the first restore attempt finishes.
+  const [isLoading, setIsLoading] = useState(true);
 
-  const persistSession = useCallback(
-    (session: {
-      token: string;
-      refresh_token?: string | null;
-      expires_in?: number | null;
-      principal: {
-        email: string;
-        login: string;
-        name?: string | null;
-      };
-    }) => {
-      const authUser: AuthUser = {
-        id: session.principal.email,
-        email: session.principal.email,
-        name: session.principal.name || undefined,
-        login: session.principal.login,
-      };
-      writeAuthSession(
-        {
-          token: session.token,
-          refreshToken: session.refresh_token,
-          user: authUser,
-        },
-        session.expires_in
-      );
-      setSession(session.token, authUser);
-      return session.token;
-    },
-    [setSession]
-  );
+  const applySession = useCallback((session: AuthSessionDto) => {
+    const authUser: AuthUser = {
+      id: session.principal.email,
+      email: session.principal.email,
+      name: session.principal.name || undefined,
+      login: session.principal.login,
+    };
+    setToken(session.token);
+    setUser(authUser);
+    applySessionToApi(session.token, authUser);
+    return session.token;
+  }, []);
+
+  const clearSession = useCallback(() => {
+    setToken(null);
+    setUser(null);
+    apiHandler.setUser(null);
+  }, []);
+
+  useEffect(() => {
+    // Remove tokens stored by the localStorage-based session, if any.
+    clearAuthSession();
+    let cancelled = false;
+    refreshFromCookie()
+      .then((session) => {
+        if (!cancelled) applySession(session);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [applySession]);
 
   useEffect(() => {
     apiHandler.setAuthRefreshHandler(async () => {
-      const stored = readAuthSession();
-      if (!stored?.refreshToken) {
-        clearSession();
-        return null;
-      }
       try {
-        const session = await apiHandler.refreshAuth(stored.refreshToken);
-        return persistSession(session);
-      } catch {
-        clearSession();
+        return applySession(await refreshFromCookie());
+      } catch (error) {
+        // A network error or 5xx keeps the user signed in; only a refusal
+        // ends the session.
+        if (isSessionRejected(error)) clearSession();
         return null;
       }
     });
     return () => {
       apiHandler.setAuthRefreshHandler(null);
     };
-  }, [clearSession, persistSession]);
+  }, [applySession, clearSession]);
+
+  // Each tab holds its own access token, so sign-outs are broadcast.
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    channel.onmessage = (event) => {
+      if (event.data === SIGNED_OUT_MESSAGE) clearSession();
+    };
+    return () => channel.close();
+  }, [clearSession]);
+
+  const handleSignOut = useCallback(() => {
+    clearSession();
+    if (typeof BroadcastChannel !== 'undefined') {
+      const channel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+      channel.postMessage(SIGNED_OUT_MESSAGE);
+      channel.close();
+    }
+    apiHandler.logout().catch(() => {
+      // The cookie expires on its own if the backend cannot be reached.
+    });
+  }, [clearSession]);
 
   const handleSignInWithPassword = useCallback(
     async (username: string, password: string) => {
@@ -309,7 +373,7 @@ function ShotgridAuthProviderInner({
             `Auth provider mismatch: frontend expects shotgrid but backend returned ${session.principal.provider}. Restart the backend after setting AUTH_PROVIDER=shotgrid.`
           );
         }
-        persistSession(session);
+        applySession(session);
       } catch (error) {
         clearSession();
         throw error;
@@ -317,7 +381,7 @@ function ShotgridAuthProviderInner({
         setIsLoading(false);
       }
     },
-    [clearSession, persistSession]
+    [clearSession, applySession]
   );
 
   const value: AuthContextValue = {
@@ -331,7 +395,7 @@ function ShotgridAuthProviderInner({
     signInWithEmail: () =>
       console.warn('Use signInWithPassword for ShotGrid auth provider'),
     signInWithPassword: handleSignInWithPassword,
-    signOut: clearSession,
+    signOut: handleSignOut,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -368,6 +432,11 @@ export function AuthProvider({ children, clientId }: AuthProviderProps) {
       <GoogleAuthProviderInner>{children}</GoogleAuthProviderInner>
     </GoogleOAuthProvider>
   );
+}
+
+/** Like useAuth, but returns null outside an AuthProvider instead of throwing. */
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
 }
 
 export function useAuth(): AuthContextValue {

@@ -15,7 +15,94 @@ import { useNomenclature } from '../nomenclature';
 export const STORAGE_KEYS = {
   USER_EMAIL: 'dna_user_email',
   PROJECT: 'dna_selected_project',
+  PLAYLIST: 'dna_selected_playlist',
 };
+
+/**
+ * The selection is kept in two places. sessionStorage holds this tab's own
+ * choice, which survives a reload but is not shared, so two tabs on different
+ * playlists each reload to their own. localStorage holds the latest choice
+ * from any tab, which a new tab starts from.
+ */
+function selectionStores(): Storage[] {
+  try {
+    return [sessionStorage, localStorage];
+  } catch {
+    return [];
+  }
+}
+
+function readSelection<T>(
+  key: string,
+  accept: (value: T) => boolean = () => true
+): T | null {
+  for (const store of selectionStores()) {
+    try {
+      const raw = store.getItem(key);
+      const value = raw ? (JSON.parse(raw) as T) : null;
+      if (value && accept(value)) return value;
+    } catch {
+      // Ignore storage errors and unreadable entries
+    }
+  }
+  return null;
+}
+
+function writeSelection(key: string, value: unknown): void {
+  for (const store of selectionStores()) {
+    try {
+      store.setItem(key, JSON.stringify(value));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+function removeSelection(key: string): void {
+  for (const store of selectionStores()) {
+    try {
+      store.removeItem(key);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
+
+interface StoredPlaylist {
+  userEmail: string;
+  projectId: string;
+  playlistId: string;
+}
+
+/** Remember the chosen playlist for this user and project. */
+export function saveSelectedPlaylist(
+  userEmail: string,
+  projectId: string,
+  playlistId: string
+): void {
+  const value: StoredPlaylist = {
+    userEmail,
+    projectId: String(projectId),
+    playlistId: String(playlistId),
+  };
+  writeSelection(STORAGE_KEYS.PLAYLIST, value);
+}
+
+function getStoredPlaylistId(
+  userEmail: string,
+  projectId: string
+): string | null {
+  const stored = readSelection<StoredPlaylist>(
+    STORAGE_KEYS.PLAYLIST,
+    (value) =>
+      value.userEmail === userEmail && value.projectId === String(projectId)
+  );
+  return stored?.playlistId ?? null;
+}
+
+function clearStoredPlaylist(): void {
+  removeSelection(STORAGE_KEYS.PLAYLIST);
+}
 
 interface ProjectSelectorProps {
   onSelectionComplete: (
@@ -95,20 +182,11 @@ const EmptyText = styled.p`
 type Step = 'loading' | 'signin' | 'project' | 'playlist';
 
 function getStoredProject(): Project | null {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEYS.PROJECT);
-    return stored ? JSON.parse(stored) : null;
-  } catch {
-    return null;
-  }
+  return readSelection<Project>(STORAGE_KEYS.PROJECT);
 }
 
 function saveProject(project: Project): void {
-  try {
-    localStorage.setItem(STORAGE_KEYS.PROJECT, JSON.stringify(project));
-  } catch {
-    // Ignore storage errors
-  }
+  writeSelection(STORAGE_KEYS.PROJECT, project);
 }
 
 function clearStoredEmail(): void {
@@ -120,16 +198,19 @@ function clearStoredEmail(): void {
 }
 
 function clearStoredProject(): void {
-  try {
-    localStorage.removeItem(STORAGE_KEYS.PROJECT);
-  } catch {
-    // Ignore storage errors
-  }
+  removeSelection(STORAGE_KEYS.PROJECT);
 }
 
 export function clearUserSession(): void {
   clearStoredEmail();
   clearStoredProject();
+  clearStoredPlaylist();
+}
+
+/** Forget the remembered project and playlist. */
+export function clearStoredSelection(): void {
+  clearStoredProject();
+  clearStoredPlaylist();
 }
 
 export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
@@ -143,9 +224,11 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
   useEffect(() => {
     if (!isAuthenticated || !userEmail) {
-      // Keep the sign-in form mounted while a login attempt is in flight so
-      // failures can show an error instead of remounting a blank form.
-      setStep('signin');
+      // Keep the loader while a saved session restores; once the sign-in
+      // form is shown, keep it during a login attempt so errors can show.
+      setStep((current) =>
+        isAuthLoading && current === 'loading' ? 'loading' : 'signin'
+      );
       return;
     }
 
@@ -178,6 +261,37 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
     error: playlistsError,
   } = useGetPlaylistsForProject(selectedProject?.id ?? null);
 
+  // Reopen the remembered playlist once, if the user can still see it.
+  const [restoreChecked, setRestoreChecked] = useState(false);
+  useEffect(() => {
+    if (restoreChecked || step !== 'playlist') return;
+    if (!playlists || !selectedProject || !userEmail) return;
+    setRestoreChecked(true);
+    const storedId = getStoredPlaylistId(userEmail, selectedProject.id);
+    if (!storedId) return;
+    const playlist = playlists.find((p) => p.id.toString() === storedId);
+    if (playlist) {
+      onSelectionComplete(selectedProject, playlist, userEmail);
+    } else {
+      clearStoredPlaylist();
+    }
+  }, [
+    restoreChecked,
+    step,
+    playlists,
+    selectedProject,
+    userEmail,
+    onSelectionComplete,
+  ]);
+
+  const isReopeningPlaylist =
+    step === 'playlist' &&
+    !restoreChecked &&
+    !isPlaylistsError &&
+    !!selectedProject &&
+    !!userEmail &&
+    getStoredPlaylistId(userEmail, selectedProject.id) !== null;
+
   const handleProjectSelect = (projectId: string) => {
     const project = projects?.find((p) => p.id === projectId);
     if (project) {
@@ -198,6 +312,7 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
         (p) => p.id.toString() === selectedPlaylistId
       );
       if (playlist) {
+        saveSelectedPlaylist(userEmail, selectedProject.id, playlist.id);
         onSelectionComplete(selectedProject, playlist, userEmail);
       }
     }
@@ -205,6 +320,7 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
   const handleSignOut = () => {
     clearStoredProject();
+    clearStoredPlaylist();
     setSelectedProject(null);
     setSelectedPlaylistId('');
     signOut();
@@ -213,12 +329,13 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
   const handleChangeProject = () => {
     clearStoredProject();
+    clearStoredPlaylist();
     setSelectedProject(null);
     setSelectedPlaylistId('');
     setStep('project');
   };
 
-  if (step === 'loading') {
+  if (step === 'loading' || isReopeningPlaylist) {
     return (
       <AuthCard showHeading={false}>
         <LoadingWrapper>

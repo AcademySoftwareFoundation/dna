@@ -52,6 +52,11 @@ export interface DNAEventClientConfig {
   wsURL: string;
   reconnectDelay?: number;
   debug?: boolean;
+  /**
+   * Current access token, sent as the first message on every connection
+   * (not in the URL, which would end up in logs).
+   */
+  getAuthToken?: () => string | null;
 }
 
 interface Subscription {
@@ -97,6 +102,11 @@ export class DNAEventClient {
       this.ws = new WebSocket(this.config.wsURL);
 
       this.ws.onopen = () => {
+        if (this.config.getAuthToken) {
+          this.ws?.send(
+            JSON.stringify({ type: 'auth', token: this.config.getAuthToken() })
+          );
+        }
         this._isConnected = true;
         this._connectionError = null;
         this.notifyConnectionState(true);
@@ -136,7 +146,9 @@ export class DNAEventClient {
       };
     } catch (error) {
       const err =
-        error instanceof Error ? error : new Error('Failed to create WebSocket');
+        error instanceof Error
+          ? error
+          : new Error('Failed to create WebSocket');
       this._connectionError = err;
       this.notifyConnectionState(false, err);
       if (this.shouldReconnect) {
@@ -161,6 +173,25 @@ export class DNAEventClient {
         this.createWebSocket();
       }
     }, delay);
+  }
+
+  /** Replace the connection now, e.g. after the signed-in user changes. */
+  reconnect(): void {
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    if (this.ws) {
+      const old = this.ws;
+      old.onclose = null;
+      old.onerror = null;
+      old.onmessage = null;
+      old.close();
+      this.ws = null;
+      this._isConnected = false;
+    }
+    this.shouldReconnect = true;
+    this.createWebSocket();
   }
 
   disconnect(): void {
@@ -190,7 +221,9 @@ export class DNAEventClient {
       // so `TranscriptManager.handleMessage()` can consume it directly.
       // All other events follow the classic `{type, payload}` envelope.
       const payload =
-        eventType === 'transcript' ? message : (message as unknown as { payload: unknown }).payload;
+        eventType === 'transcript'
+          ? message
+          : (message as unknown as { payload: unknown }).payload;
 
       const event: DNAEvent = { type: eventType, payload };
 

@@ -374,7 +374,7 @@ def test_shotgrid_authenticate_with_2fa_and_odd_failures():
         provider.authenticate("artist", "secret")
 
     http.get.return_value = _FakeResponse(200, {"data": []})
-    with pytest.raises(ValueError, match="user not found"):
+    with pytest.raises(ValueError, match="Unable to resolve ShotGrid user"):
         provider.authenticate("artist", "secret")
 
 

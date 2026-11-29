@@ -179,6 +179,18 @@
           "provider": {
             "title": "Provider",
             "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The user's id in the auth provider (ShotGrid HumanUser id)",
+            "title": "User Id"
           }
         },
         "required": [
@@ -187,26 +199,6 @@
           "provider"
         ],
         "title": "AuthPrincipalResponse",
-        "type": "object"
-      },
-      "AuthRefreshRequest": {
-        "description": "Refresh-token exchange for providers that support it.",
-        "examples": [
-          {
-            "refresh_token": "sg-refresh-token"
-          }
-        ],
-        "properties": {
-          "refresh_token": {
-            "description": "Refresh token from a prior login",
-            "title": "Refresh Token",
-            "type": "string"
-          }
-        },
-        "required": [
-          "refresh_token"
-        ],
-        "title": "AuthRefreshRequest",
         "type": "object"
       },
       "AuthSessionResponse": {
@@ -226,18 +218,6 @@
           },
           "principal": {
             "$ref": "#/components/schemas/AuthPrincipalResponse"
-          },
-          "refresh_token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Refresh token when the provider issues one",
-            "title": "Refresh Token"
           },
           "token": {
             "description": "Access token to send as Authorization Bearer",
@@ -4164,7 +4144,7 @@
     },
     "/auth/login": {
       "post": {
-        "description": "Exchange username and password for an access token. Used by password providers such as ShotGrid. Nothing is stored server-side.",
+        "description": "Exchange username and password for an access token. Used by password providers such as ShotGrid. The provider's refresh token, if any, is set as an HttpOnly cookie. Nothing is stored server-side.",
         "operationId": "auth_login_auth_login_post",
         "requestBody": {
           "content": {
@@ -4234,6 +4214,31 @@
         ]
       }
     },
+    "/auth/logout": {
+      "post": {
+        "description": "Clear the refresh cookie. Requires the `X-DNA-CSRF: 1` header. The provider offers no way to revoke its tokens, so an access token already issued stays valid until it expires.",
+        "operationId": "auth_logout_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not permitted: another user's data, or the tracking system denied access"
+          }
+        },
+        "summary": "Sign out",
+        "tags": [
+          "Health"
+        ]
+      }
+    },
     "/auth/me": {
       "get": {
         "description": "Return the principal derived from the bearer token and identity header.",
@@ -4267,7 +4272,7 @@
                 }
               }
             },
-            "description": "Authenticated user does not match the user in the path"
+            "description": "Not permitted: another user's data, or the tracking system denied access"
           },
           "503": {
             "content": {
@@ -4293,18 +4298,8 @@
     },
     "/auth/refresh": {
       "post": {
-        "description": "Exchange a refresh token for a new access token. Used by providers such as ShotGrid that issue short-lived access tokens.",
+        "description": "Exchange the refresh cookie for a new access token and a new refresh cookie. Requires the `X-DNA-CSRF: 1` header.",
         "operationId": "auth_refresh_auth_refresh_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AuthRefreshRequest"
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
           "200": {
             "content": {
@@ -4326,15 +4321,15 @@
             },
             "description": "Missing or invalid bearer token"
           },
-          "422": {
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Not permitted: another user's data, or the tracking system denied access"
           },
           "501": {
             "content": {
@@ -4582,7 +4577,7 @@
     },
     "/health": {
       "get": {
-        "description": "Check if the API is running and healthy.",
+        "description": "Check if the API is running and can serve: reports `shotgrid` (the startup check of the script account) when ShotGrid is the tracking provider, and answers 503 while any check fails.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
@@ -6031,6 +6026,16 @@
             },
             "description": "Missing or invalid bearer token"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not permitted: another user's data, or the tracking system denied access"
+          },
           "404": {
             "content": {
               "application/json": {
@@ -7278,7 +7283,7 @@
                 }
               }
             },
-            "description": "Authenticated user does not match the user in the path"
+            "description": "Not permitted: another user's data, or the tracking system denied access"
           },
           "422": {
             "content": {
@@ -7355,7 +7360,7 @@
                 }
               }
             },
-            "description": "Authenticated user does not match the user in the path"
+            "description": "Not permitted: another user's data, or the tracking system denied access"
           },
           "422": {
             "content": {
@@ -7427,7 +7432,7 @@
                 }
               }
             },
-            "description": "Authenticated user does not match the user in the path"
+            "description": "Not permitted: another user's data, or the tracking system denied access"
           },
           "404": {
             "content": {
@@ -7524,7 +7529,7 @@
                 }
               }
             },
-            "description": "Authenticated user does not match the user in the path"
+            "description": "Not permitted: another user's data, or the tracking system denied access"
           },
           "404": {
             "content": {
@@ -7604,7 +7609,7 @@
                 }
               }
             },
-            "description": "Authenticated user does not match the user in the path"
+            "description": "Not permitted: another user's data, or the tracking system denied access"
           },
           "404": {
             "content": {
@@ -7681,7 +7686,7 @@
                 }
               }
             },
-            "description": "Authenticated user does not match the user in the path"
+            "description": "Not permitted: another user's data, or the tracking system denied access"
           },
           "422": {
             "content": {
@@ -7758,7 +7763,7 @@
                 }
               }
             },
-            "description": "Authenticated user does not match the user in the path"
+            "description": "Not permitted: another user's data, or the tracking system denied access"
           },
           "422": {
             "content": {

@@ -1,13 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Playlist, Project, Version } from '@dna/core';
 import {
   Layout,
   ContentArea,
+  PermissionDeniedPage,
   ProjectSelector,
+  clearStoredSelection,
+  saveSelectedPlaylist,
 } from './components';
 import { useAuth } from './contexts';
-import { useGetVersionsForPlaylist } from './api';
+import { apiHandler, useGetVersionsForPlaylist } from './api';
 import {
   useInReviewChangedEvents,
   usePlaylistMetadata,
@@ -15,7 +18,8 @@ import {
 
 function App() {
   const queryClient = useQueryClient();
-  const { signOut } = useAuth();
+  const { signOut, user } = useAuth();
+  const [permissionDenied, setPermissionDenied] = useState(false);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(
     null
@@ -55,6 +59,29 @@ function App() {
     }
   }, [versions, selectedVersion, playlistMetadata]);
 
+  // 403: signed in, but denied this resource. Not a reason to sign out.
+  useEffect(() => {
+    apiHandler.setForbiddenHandler(() => setPermissionDenied(true));
+    return () => apiHandler.setForbiddenHandler(null);
+  }, []);
+
+  // Drop everything loaded for a user who signs out or is replaced. Signing
+  // in, or restoring a session on load, has nothing to drop.
+  const previousUserEmail = useRef(user?.email ?? null);
+  useEffect(() => {
+    const previousEmail = previousUserEmail.current;
+    const currentEmail = user?.email ?? null;
+    if (previousEmail === currentEmail) return;
+    previousUserEmail.current = currentEmail;
+    if (previousEmail === null) return;
+    queryClient.clear();
+    setSelectedProject(null);
+    setSelectedPlaylist(null);
+    setUserEmail(null);
+    setSelectedVersion(null);
+    setPermissionDenied(false);
+  }, [user?.email, queryClient]);
+
   const handleRefresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ['allDraftNotes'] });
     await queryClient.invalidateQueries({ queryKey: ['draftNote'] });
@@ -74,6 +101,9 @@ function App() {
   const handlePlaylistChange = (playlist: Playlist) => {
     setSelectedPlaylist(playlist);
     setSelectedVersion(null);
+    if (userEmail && selectedProject) {
+      saveSelectedPlaylist(userEmail, selectedProject.id, playlist.id);
+    }
   };
 
   const handleLogout = () => {
@@ -87,6 +117,28 @@ function App() {
   const handleVersionSelect = (version: Version) => {
     setSelectedVersion(version);
   };
+
+  const handleBackFromPermissionDenied = () => {
+    // Otherwise the remembered selection would reopen the denied resource.
+    clearStoredSelection();
+    setPermissionDenied(false);
+    setSelectedProject(null);
+    setSelectedPlaylist(null);
+    setUserEmail(null);
+    setSelectedVersion(null);
+  };
+
+  if (permissionDenied) {
+    return (
+      <PermissionDeniedPage
+        onBack={handleBackFromPermissionDenied}
+        onSignOut={() => {
+          setPermissionDenied(false);
+          handleLogout();
+        }}
+      />
+    );
+  }
 
   if (!selectedProject || !selectedPlaylist || !userEmail) {
     return <ProjectSelector onSelectionComplete={handleSelectionComplete} />;

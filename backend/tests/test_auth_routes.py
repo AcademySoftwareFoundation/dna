@@ -108,10 +108,17 @@ def test_auth_refresh_success(client):
 
     response = client.post(
         "/auth/refresh",
-        json={"refresh_token": "refresh-1"},
+        headers={"X-DNA-CSRF": "1"},
+        cookies={"dna_refresh": "refresh-1"},
     )
     assert response.status_code == 200
     assert response.json()["token"] == "access-2"
+    assert "refresh_token" not in response.json()
+    provider.refresh.assert_called_once_with("refresh-1")
+    set_cookie = response.headers["set-cookie"]
+    assert "dna_refresh=refresh-2" in set_cookie
+    assert "HttpOnly" in set_cookie
+    assert "Path=/auth" in set_cookie
 
 
 def test_none_provider_allows_missing_identity_header(client, monkeypatch):

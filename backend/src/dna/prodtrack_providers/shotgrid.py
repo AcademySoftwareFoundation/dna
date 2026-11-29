@@ -6,7 +6,7 @@ import os
 from datetime import date, datetime, timezone
 from typing import Any, Literal, Optional, cast
 
-from shotgun_api3 import Shotgun
+from shotgun_api3 import AuthenticationFault, Shotgun
 
 from dna.models.entity import (
     ENTITY_MODELS,
@@ -18,7 +18,10 @@ from dna.models.entity import (
 )
 from dna.models.schema import SchemaField, SchemaFieldOption
 from dna.prodtrack_providers.prodtrack_provider_base import (
+    ProdtrackAuthError,
+    ProdtrackPermissionError,
     ProdtrackProviderBase,
+    ProdtrackUnavailableError,
     UserNotFoundError,
 )
 from dna.transcription_publish import transcript_entity_name
@@ -126,6 +129,40 @@ FIELD_MAPPING = {
         "linked_fields": {},
     },
 }
+
+
+# shotgun_api3 raises ``Fault`` for permission denials, rejected identities
+# and outages alike; classify_sg_fault tells them apart.
+_PERMISSION_FAULT_MARKERS = (
+    "permission",
+    "not authorized",
+    "unauthorized",
+    "access denied",
+    "does not have access",
+    "cannot be accessed",
+    "restricted",
+)
+
+
+def classify_sg_fault(exc: Exception) -> Exception:
+    """Map a ShotGrid ``Fault`` onto the matching DNA domain exception.
+
+    - ``AuthenticationFault``: ShotGrid refused the impersonated user, e.g. a
+      deactivated account. → :class:`ProdtrackAuthError` (401).
+    - A message naming a permission problem. → :class:`ProdtrackPermissionError`
+      (403).
+    - Anything else. → :class:`ProdtrackUnavailableError` (503).
+    """
+    if isinstance(exc, AuthenticationFault):
+        return ProdtrackAuthError(
+            "ShotGrid rejected your identity. Your account may have been "
+            "deactivated. Please sign in again."
+        )
+    if any(marker in str(exc).lower() for marker in _PERMISSION_FAULT_MARKERS):
+        return ProdtrackPermissionError(
+            "ShotGrid denied your account access to this resource."
+        )
+    return ProdtrackUnavailableError("ShotGrid request failed.")
 
 
 class ShotgridProvider(ProdtrackProviderBase):

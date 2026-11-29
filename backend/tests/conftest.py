@@ -58,8 +58,25 @@ except ImportError:
     sys.modules["google.oauth2.id_token"] = mock_google.oauth2.id_token
 
 
+from unittest import mock
+
 import pytest
 from fastapi.testclient import TestClient
+
+from tests.auth_support import RecordingPool, StubAuthProvider
+
+
+@pytest.fixture(autouse=True)
+def _clear_auth_caches():
+    """Keep cached token validations and access checks from leaking between tests."""
+    from auth_helpers import get_token_cache
+    from main import get_access_cache
+
+    get_token_cache().clear()
+    get_access_cache().clear()
+    yield
+    get_token_cache().clear()
+    get_access_cache().clear()
 
 
 @pytest.fixture
@@ -87,3 +104,65 @@ def auth_client():
             return super().request(*args, **kwargs)
 
     return AuthenticatedTestClient(app)
+
+
+# Auth test fixtures.
+
+
+@pytest.fixture
+def app():
+    from main import app as fastapi_app
+
+    yield fastapi_app
+    fastapi_app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client(app):
+    return TestClient(app)
+
+
+@pytest.fixture
+def auth_provider(app):
+    """An auth provider that accepts ``sg-token`` as the artist."""
+    from main import get_auth_provider_cached
+
+    provider = StubAuthProvider()
+    app.dependency_overrides[get_auth_provider_cached] = lambda: provider
+    return provider
+
+
+@pytest.fixture
+def shotgrid_auth(monkeypatch, auth_provider):
+    """ShotGrid sign-in and ShotGrid data, with the stub auth provider."""
+    monkeypatch.setenv("AUTH_PROVIDER", "shotgrid")
+    monkeypatch.setenv("PRODTRACK_PROVIDER", "shotgrid")
+    return auth_provider
+
+
+@pytest.fixture
+def user_pool(monkeypatch):
+    import main
+
+    pool = RecordingPool(mock.MagicMock(name="user_provider"))
+    monkeypatch.setattr(main, "get_user_provider_pool", lambda: pool)
+    return pool
+
+
+@pytest.fixture
+def script_provider(app):
+    from main import get_prodtrack_provider_cached
+
+    provider = mock.MagicMock(name="script_provider")
+    app.dependency_overrides[get_prodtrack_provider_cached] = lambda: provider
+    return provider
+
+
+@pytest.fixture
+def storage(app):
+    from main import get_storage_provider_cached
+
+    provider = mock.MagicMock()
+    provider.get_project_glossary = mock.AsyncMock(return_value=None)
+    app.dependency_overrides[get_storage_provider_cached] = lambda: provider
+    return provider

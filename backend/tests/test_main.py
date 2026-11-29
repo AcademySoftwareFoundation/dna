@@ -873,7 +873,10 @@ class TestGetProjectsForUserEndpoint:
         app.dependency_overrides[get_prodtrack_provider_cached] = lambda: mock_provider
 
         try:
-            response = client.get("/projects/user/testuser")
+            response = client.get(
+                "/projects/user/testuser@example.com",
+                headers={"Authorization": "Bearer testuser@example.com"},
+            )
             assert response.status_code == 200
             data = response.json()
             assert len(data) == 2
@@ -895,7 +898,10 @@ class TestGetProjectsForUserEndpoint:
         app.dependency_overrides[get_prodtrack_provider_cached] = lambda: mock_provider
 
         try:
-            client.get("/projects/user/jsmith@example.com")
+            client.get(
+                "/projects/user/jsmith@example.com",
+                headers={"Authorization": "Bearer jsmith@example.com"},
+            )
             mock_provider.get_projects_for_user.assert_called_once_with(
                 "jsmith@example.com"
             )
@@ -909,7 +915,10 @@ class TestGetProjectsForUserEndpoint:
         app.dependency_overrides[get_prodtrack_provider_cached] = lambda: mock_provider
 
         try:
-            response = client.get("/projects/user/newuser")
+            response = client.get(
+                "/projects/user/newuser@example.com",
+                headers={"Authorization": "Bearer newuser@example.com"},
+            )
             assert response.status_code == 200
             data = response.json()
             assert data == []
@@ -925,7 +934,10 @@ class TestGetProjectsForUserEndpoint:
         app.dependency_overrides[get_prodtrack_provider_cached] = lambda: mock_provider
 
         try:
-            response = client.get("/projects/user/unknownuser")
+            response = client.get(
+                "/projects/user/unknownuser@example.com",
+                headers={"Authorization": "Bearer unknownuser@example.com"},
+            )
             assert response.status_code == 404
             data = response.json()
             assert "User not found" in data["detail"]

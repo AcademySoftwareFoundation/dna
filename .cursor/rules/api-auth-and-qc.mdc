@@ -35,12 +35,19 @@ X-User-Id: <caller-email>
 **Always:** validate bearer token + identity header via `CurrentUserDep`
 (returns `AuthPrincipal`).
 
-**User-scoped** (`/users/{user_email}/…`): settings, QC check definitions. The
-path `user_email` must also match the authenticated principal. Use
-`emails_match()` from `dna.auth.email`; do not use raw `!=`.
+**User-scoped** (`/users/{user_email}/…`, `/projects/user/{user_email}`, and
+`PUT` of a draft note): settings, QC check definitions, the caller's projects,
+and writing a draft. The path `user_email` must also match the authenticated
+principal (`SelfUserDep`). Use `emails_match()` from `dna.auth.email`; do not
+use raw `!=`. Draft writes are owner-only because publishing creates the note
+in the tracker as the draft's owner.
 
-**Playlist / draft-scoped** (`/playlists/…`, `publish-notes`, `run-qc-checks`):
-any authenticated caller may act on drafts in the playlist. Do **not** require
+**Playlist / draft-scoped** (`/playlists/…`, `publish-notes`, `run-qc-checks`,
+reading and deleting drafts): any authenticated caller who can see the
+playlist in the tracker may act on drafts in it. Routes with a
+`{playlist_id}` or `{project_id}` path parameter declare
+`require_playlist_access` / `require_project_access`; routes that take a
+`playlist_id` in the body call `_require_entity_access`. Do **not** require
 `body.user_email == current_user.email` on `run-qc-checks`. The caller's
 identity header is still checked against their token.
 

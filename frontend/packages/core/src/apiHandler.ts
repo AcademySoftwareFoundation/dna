@@ -85,7 +85,6 @@ export interface AuthPrincipalDto {
 
 export interface AuthSessionDto {
   token: string;
-  refresh_token?: string | null;
   expires_in?: number | null;
   principal: AuthPrincipalDto;
 }
@@ -96,6 +95,10 @@ export interface ApiHandlerConfig {
 }
 
 export type AuthRefreshHandler = () => Promise<string | null>;
+export type ForbiddenHandler = () => void;
+
+/** Required on cookie-authenticated auth calls (CSRF protection). */
+const CSRF_HEADERS = { 'X-DNA-CSRF': '1' };
 
 function normalizeNoteQCCheck(raw: NoteQCCheck & { id?: string }): NoteQCCheck {
   return {
@@ -109,6 +112,8 @@ class ApiHandler {
   private currentUser: User | null = null;
   private refreshHandler: AuthRefreshHandler | null = null;
   private refreshPromise: Promise<string | null> | null = null;
+  private refreshAuthPromise: Promise<AuthSessionDto> | null = null;
+  private forbiddenHandler: ForbiddenHandler | null = null;
 
   constructor(config: ApiHandlerConfig) {
     this.axiosInstance = axios.create({
@@ -158,6 +163,13 @@ class ApiHandler {
             return this.axiosInstance.request(original);
           }
         }
+        if (
+          error.response?.status === 403 &&
+          this.forbiddenHandler &&
+          !String(original?.url || '').includes('/auth/')
+        ) {
+          this.forbiddenHandler();
+        }
         return Promise.reject(error);
       }
     );
@@ -175,21 +187,45 @@ class ApiHandler {
     this.refreshHandler = handler;
   }
 
+  /** Called when the backend answers 403 (access denied) to an API call. */
+  setForbiddenHandler(handler: ForbiddenHandler | null): void {
+    this.forbiddenHandler = handler;
+  }
+
   async login(
     username: string,
     password: string,
     authToken?: string
   ): Promise<AuthSessionDto> {
-    return this.post<AuthSessionDto>('/auth/login', {
-      username,
-      password,
-      auth_token: authToken,
-    });
+    return this.post<AuthSessionDto>(
+      '/auth/login',
+      { username, password, auth_token: authToken },
+      { withCredentials: true }
+    );
   }
 
-  async refreshAuth(refreshToken: string): Promise<AuthSessionDto> {
-    return this.post<AuthSessionDto>('/auth/refresh', {
-      refresh_token: refreshToken,
+  /**
+   * Exchange the refresh cookie for a new access token. Concurrent callers
+   * share one request, since refresh tokens are single-use.
+   */
+  async refreshAuth(): Promise<AuthSessionDto> {
+    if (!this.refreshAuthPromise) {
+      this.refreshAuthPromise = this.post<AuthSessionDto>(
+        '/auth/refresh',
+        undefined,
+        { withCredentials: true, headers: CSRF_HEADERS }
+      ).finally(() => {
+        this.refreshAuthPromise = null;
+      });
+    }
+    return this.refreshAuthPromise;
+  }
+
+  /** Clear the refresh cookie on the backend. */
+  async logout(): Promise<void> {
+    await this.post<void>('/auth/logout', undefined, {
+      withCredentials: true,
+      headers: CSRF_HEADERS,
     });
   }
 
@@ -403,9 +439,7 @@ class ApiHandler {
   async getProjectGlossary(
     params: GetProjectGlossaryParams
   ): Promise<ProjectGlossary> {
-    return this.get<ProjectGlossary>(
-      `/projects/${params.projectId}/glossary`
-    );
+    return this.get<ProjectGlossary>(`/projects/${params.projectId}/glossary`);
   }
 
   async upsertProjectGlossary(
@@ -563,7 +597,9 @@ class ApiHandler {
     return body.results;
   }
 
-  async uploadAttachment(file: File): Promise<{ id: string; filename: string }> {
+  async uploadAttachment(
+    file: File
+  ): Promise<{ id: string; filename: string }> {
     const formData = new FormData();
     formData.append('file', file);
     const response = await this.axiosInstance.postForm<{

@@ -1,7 +1,13 @@
 export { Sidebar } from './Sidebar';
 export { Layout } from './Layout';
-export { ProjectSelector, clearUserSession } from './ProjectSelector';
+export {
+  ProjectSelector,
+  clearStoredSelection,
+  clearUserSession,
+  saveSelectedPlaylist,
+} from './ProjectSelector';
 export { Logo } from './Logo';
+export { PermissionDeniedPage } from './PermissionDeniedPage';
 export { UserAvatar } from './UserAvatar';
 export { SplitButton } from './SplitButton';
 export { SquareButton } from './SquareButton';

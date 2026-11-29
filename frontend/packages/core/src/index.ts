@@ -13,6 +13,7 @@ export type {
   ApiHandlerConfig,
   AuthPrincipalDto,
   AuthRefreshHandler,
+  ForbiddenHandler,
   AuthSessionDto,
   User as ApiUser,
 } from './apiHandler';

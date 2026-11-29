@@ -3,10 +3,20 @@
 Pydantic models for draft notes stored in the storage provider.
 """
 
+import uuid
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def is_attachment_id(value: object) -> bool:
+    """Whether ``value`` is a UUID as issued by ``POST /api/attachments``."""
+    try:
+        return str(uuid.UUID(str(value))) == value
+    except ValueError:
+        return False
+
 
 # Sentinel version_id for a playlist-level "scratch" note: the draft belongs to
 # the playlist itself rather than any version, and publishes as a note linked
@@ -116,3 +126,14 @@ class DraftNoteUpdate(BaseModel):
     published_at: Optional[datetime] = None
     published_note_id: Optional[str] = None
     attachment_ids: Optional[list[str]] = None
+
+    @field_validator("attachment_ids")
+    @classmethod
+    def _attachment_ids_are_uuids(
+        cls, value: Optional[list[str]]
+    ) -> Optional[list[str]]:
+        # Ids name directories that publishing reads and then deletes.
+        for attachment_id in value or []:
+            if not is_attachment_id(attachment_id):
+                raise ValueError(f"Invalid attachment id: {attachment_id!r}")
+        return value

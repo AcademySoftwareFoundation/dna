@@ -21,10 +21,7 @@ vi.mock('axios', () => {
         },
       },
       response: {
-        use: (
-          _ok: unknown,
-          err: (error: unknown) => unknown
-        ) => {
+        use: (_ok: unknown, err: (error: unknown) => unknown) => {
           handlers.responseError = err;
         },
       },
@@ -96,5 +93,101 @@ describe('ApiHandler auth headers', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(axiosMock.__instance.request).toHaveBeenCalled();
     expect(result).toEqual({ data: { ok: true } });
+  });
+});
+
+describe('ApiHandler ShotGrid session calls', () => {
+  const axiosMock = axios as unknown as {
+    __handlers: {
+      responseError: (error: unknown) => Promise<unknown>;
+    };
+    __instance: {
+      post: ReturnType<typeof vi.fn>;
+    };
+  };
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('refreshes with the cookie and CSRF header, never a token in the body', async () => {
+    const handler = new ApiHandler({ baseURL: 'http://localhost:8000' });
+    axiosMock.__instance.post.mockResolvedValue({ data: { token: 'new' } });
+
+    await handler.refreshAuth();
+
+    expect(axiosMock.__instance.post).toHaveBeenCalledWith(
+      '/auth/refresh',
+      undefined,
+      { withCredentials: true, headers: { 'X-DNA-CSRF': '1' } }
+    );
+  });
+
+  it('shares one refresh request between concurrent callers', async () => {
+    const handler = new ApiHandler({ baseURL: 'http://localhost:8000' });
+    let resolve: (value: unknown) => void = () => {};
+    axiosMock.__instance.post.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      })
+    );
+
+    const first = handler.refreshAuth();
+    const second = handler.refreshAuth();
+    resolve({ data: { token: 'new' } });
+
+    expect(await first).toEqual(await second);
+    expect(axiosMock.__instance.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs in and out with credentials so the cookie is set and cleared', async () => {
+    const handler = new ApiHandler({ baseURL: 'http://localhost:8000' });
+    axiosMock.__instance.post.mockResolvedValue({ data: {} });
+
+    await handler.login('artist', 'secret');
+    await handler.logout();
+
+    expect(axiosMock.__instance.post).toHaveBeenNthCalledWith(
+      1,
+      '/auth/login',
+      { username: 'artist', password: 'secret', auth_token: undefined },
+      { withCredentials: true }
+    );
+    expect(axiosMock.__instance.post).toHaveBeenNthCalledWith(
+      2,
+      '/auth/logout',
+      undefined,
+      { withCredentials: true, headers: { 'X-DNA-CSRF': '1' } }
+    );
+  });
+
+  it('reports 403 responses to the forbidden handler', async () => {
+    const handler = new ApiHandler({ baseURL: 'http://localhost:8000' });
+    const forbidden = vi.fn();
+    handler.setForbiddenHandler(forbidden);
+
+    await expect(
+      axiosMock.__handlers.responseError({
+        response: { status: 403 },
+        config: { url: '/projects/85/glossary', headers: {} },
+      })
+    ).rejects.toBeDefined();
+
+    expect(forbidden).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not treat a refused auth call as a permission problem', async () => {
+    const handler = new ApiHandler({ baseURL: 'http://localhost:8000' });
+    const forbidden = vi.fn();
+    handler.setForbiddenHandler(forbidden);
+
+    await expect(
+      axiosMock.__handlers.responseError({
+        response: { status: 403 },
+        config: { url: '/auth/refresh', headers: {} },
+      })
+    ).rejects.toBeDefined();
+
+    expect(forbidden).not.toHaveBeenCalled();
   });
 });

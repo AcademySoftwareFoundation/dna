@@ -15,6 +15,8 @@ import {
   type DNAEvent,
   type EventCallback,
 } from '@dna/core';
+import { apiHandler } from '../api';
+import { useOptionalAuth } from './AuthContext';
 
 export type { EventType, DNAEvent, EventCallback };
 
@@ -30,8 +32,7 @@ interface EventContextValue {
 
 const EventContext = createContext<EventContextValue | null>(null);
 
-const WEBSOCKET_URL =
-  import.meta.env.VITE_WS_URL || 'ws://localhost:8000/ws';
+const WEBSOCKET_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8000/ws';
 
 interface EventProviderProps {
   children: ReactNode;
@@ -46,6 +47,7 @@ export function EventProvider({ children }: EventProviderProps) {
     const client = createEventClient({
       wsURL: WEBSOCKET_URL,
       debug: import.meta.env.DEV,
+      getAuthToken: () => apiHandler.getUser()?.token ?? null,
     });
 
     clientRef.current = client;
@@ -56,14 +58,27 @@ export function EventProvider({ children }: EventProviderProps) {
       setConnectionError(error ?? null);
     });
 
-    client.connect();
-
     return () => {
       unsubscribe();
       client.disconnect();
       clientRef.current = null;
     };
   }, []);
+
+  // Connect only while someone is signed in, since the server refuses the
+  // socket without a token; reconnect when the user changes.
+  const auth = useOptionalAuth();
+  const hasAuth = auth !== null;
+  const userEmail = auth?.user?.email ?? null;
+  useEffect(() => {
+    const client = clientRef.current;
+    if (!client) return;
+    if (hasAuth && !userEmail) {
+      client.disconnect();
+      return;
+    }
+    client.reconnect();
+  }, [hasAuth, userEmail]);
 
   const subscribe = useCallback(
     <T = unknown,>(
