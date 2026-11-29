@@ -84,5 +84,33 @@ class StoredSegment(BaseModel):
     absolute_start_time: str
     absolute_end_time: str
     vexa_updated_at: Optional[str] = None
+    original_text: Optional[str] = Field(
+        default=None,
+        description="Transcriber's text, kept while the segment carries a user edit",
+    )
+    original_speaker: Optional[str] = Field(
+        default=None,
+        description="Transcriber's speaker, kept while the segment carries a user edit",
+    )
+    edited_at: Optional[datetime] = Field(
+        default=None,
+        description="When a user last edited this segment; null if unedited",
+    )
+    edited_by: Optional[str] = Field(
+        default=None, description="Email of the user who last edited this segment"
+    )
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class StoredSegmentEdit(BaseModel):
+    """A user's correction to a stored segment. Omitted fields are left alone."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"text": "Alex, can you take the edge on 1042?"}]
+        }
+    )
+
+    text: Optional[str] = Field(default=None, description="Corrected transcript text")
+    speaker: Optional[str] = Field(default=None, description="Corrected speaker name")

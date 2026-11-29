@@ -2919,6 +2919,31 @@
             "title": "Created At",
             "type": "string"
           },
+          "edited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a user last edited this segment; null if unedited",
+            "title": "Edited At"
+          },
+          "edited_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Email of the user who last edited this segment",
+            "title": "Edited By"
+          },
           "end_time": {
             "anyOf": [
               {
@@ -2940,6 +2965,30 @@
               }
             ],
             "title": "Language"
+          },
+          "original_speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Transcriber's speaker, kept while the segment carries a user edit",
+            "title": "Original Speaker"
+          },
+          "original_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Transcriber's text, kept while the segment carries a user edit",
+            "title": "Original Text"
           },
           "playlist_id": {
             "title": "Playlist Id",
@@ -3006,6 +3055,42 @@
           "absolute_end_time"
         ],
         "title": "StoredSegment",
+        "type": "object"
+      },
+      "StoredSegmentEdit": {
+        "description": "A user's correction to a stored segment. Omitted fields are left alone.",
+        "examples": [
+          {
+            "text": "Alex, can you take the edge on 1042?"
+          }
+        ],
+        "properties": {
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Corrected speaker name",
+            "title": "Speaker"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Corrected transcript text",
+            "title": "Text"
+          }
+        },
+        "title": "StoredSegmentEdit",
         "type": "object"
       },
       "Task": {
@@ -7619,6 +7704,204 @@
           }
         ],
         "summary": "Get segments for a version",
+        "tags": [
+          "Transcription"
+        ]
+      }
+    },
+    "/transcription/segments/{playlist_id}/{version_id}/{segment_id}": {
+      "patch": {
+        "description": "Correct a stored segment's text and/or speaker. The transcriber's original is kept on the segment (`original_text`, `original_speaker`) so the edit can be reverted, and later refinements from the transcriber no longer overwrite the edited values. Editing a segment back to its original values reverts it. Emits `segment.updated`.",
+        "operationId": "edit_segment_transcription_segments__playlist_id___version_id___segment_id__patch",
+        "parameters": [
+          {
+            "description": "Playlist ID as issued by the production tracking provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "playlist_id",
+            "required": true,
+            "schema": {
+              "title": "Playlist Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Version ID as issued by the production tracking provider. Opaque string; DNA passes it through without interpreting it. Draft-note routes also accept `-1`, the playlist-level scratch note.",
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The transcriber's stable segment id, as returned in the segment's `segment_id` field (e.g. `9b914779:speaker-1:72`). URL-encode it.",
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoredSegmentEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredSegment"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rejected by the production tracking or transcription provider"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Edit a segment",
+        "tags": [
+          "Transcription"
+        ]
+      }
+    },
+    "/transcription/segments/{playlist_id}/{version_id}/{segment_id}/revert": {
+      "post": {
+        "description": "Discard a user edit and restore the transcriber's text and speaker. A segment that was never edited is returned unchanged. Emits `segment.updated`.",
+        "operationId": "revert_segment_transcription_segments__playlist_id___version_id___segment_id__revert_post",
+        "parameters": [
+          {
+            "description": "Playlist ID as issued by the production tracking provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "playlist_id",
+            "required": true,
+            "schema": {
+              "title": "Playlist Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Version ID as issued by the production tracking provider. Opaque string; DNA passes it through without interpreting it. Draft-note routes also accept `-1`, the playlist-level scratch note.",
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The transcriber's stable segment id, as returned in the segment's `segment_id` field (e.g. `9b914779:speaker-1:72`). URL-encode it.",
+            "in": "path",
+            "name": "segment_id",
+            "required": true,
+            "schema": {
+              "title": "Segment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoredSegment"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revert a segment to the original",
         "tags": [
           "Transcription"
         ]

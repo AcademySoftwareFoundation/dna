@@ -413,6 +413,13 @@ export interface StoredSegment {
   absolute_start_time: string;
   absolute_end_time: string;
   vexa_updated_at?: string;
+  /** Transcriber's text, present only while the segment carries a user edit. */
+  original_text?: string | null;
+  /** Transcriber's speaker, present only while the segment carries a user edit. */
+  original_speaker?: string | null;
+  /** Set while the segment carries a user edit; null/absent otherwise. */
+  edited_at?: string | null;
+  edited_by?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -420,6 +427,20 @@ export interface StoredSegment {
 export interface GetSegmentsParams {
   playlistId: string;
   versionId: string;
+}
+
+export interface EditSegmentParams {
+  playlistId: string;
+  versionId: string;
+  segmentId: string;
+  text?: string;
+  speaker?: string;
+}
+
+export interface RevertSegmentParams {
+  playlistId: string;
+  versionId: string;
+  segmentId: string;
 }
 
 export interface UserSettings {

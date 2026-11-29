@@ -1,6 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import styled, { css } from 'styled-components';
 import { Loader2, MessageSquare, AlertCircle } from 'lucide-react';
+import {
+  EditableSegment,
+  EditedMark,
+  SaveError,
+  TranscriptEditToggle,
+} from './TranscriptSegmentEditor';
 import { useSegments } from '../hooks';
 import { useConnectionStatus } from '../hooks/useDNAEvents';
 import { useNomenclature } from '../nomenclature';
@@ -115,16 +121,31 @@ export function TranscriptPanel({
   const t = useNomenclature();
   const scrollRef = useRef<HTMLDivElement>(null);
   const { isConnected } = useConnectionStatus();
-  const { segments, isLoading, isError, error } = useSegments({
-    playlistId,
-    versionId,
-  });
+  const { segments, isLoading, isError, error, editSegment, revertSegment } =
+    useSegments({
+      playlistId,
+      versionId,
+    });
+  const [isEditing, setIsEditing] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
+  // Follow the live transcript, but hold still while the user is editing.
   useEffect(() => {
+    if (isEditing) return;
     if (scrollRef.current && segments.length > 0) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [segments.length]);
+  }, [segments.length, isEditing]);
+
+  useEffect(() => {
+    setIsEditing(false);
+    setSaveError(null);
+  }, [playlistId, versionId]);
+
+  const save = (action: Promise<void>) => {
+    setSaveError(null);
+    action.catch(() => setSaveError('Could not save the change'));
+  };
 
   if (!playlistId || !versionId) {
     return (
@@ -173,6 +194,14 @@ export function TranscriptPanel({
       <StatusBar $isConnected={isConnected}>
         <StatusDot $isConnected={isConnected} />
         {isConnected ? 'Live' : 'Reconnecting...'} • {segments.length} segments
+        <TranscriptEditToggle
+          active={isEditing}
+          onToggle={() => {
+            setIsEditing((v) => !v);
+            setSaveError(null);
+          }}
+        />
+        {saveError && <SaveError role="alert">{saveError}</SaveError>}
       </StatusBar>
       <SegmentList ref={scrollRef}>
         {segments.map((segment, idx) => {
@@ -182,6 +211,21 @@ export function TranscriptPanel({
           const prev = idx > 0 ? segments[idx - 1] : null;
           const showSpeakerHeader = !prev || prev.speaker !== segment.speaker;
           const isPending = segment.completed === false;
+          // Pending text is not stored yet, so only confirmed segments can
+          // be edited. Each one shows its own speaker field in edit mode.
+          if (isEditing && !isPending) {
+            return (
+              <EditableSegment
+                key={segment.segment_id}
+                segment={segment}
+                timestamp={formatTime(segment.absolute_start_time)}
+                onEdit={(changes) =>
+                  save(editSegment(segment.segment_id, changes))
+                }
+                onRevert={() => save(revertSegment(segment.segment_id))}
+              />
+            );
+          }
           return (
             <SegmentItem
               key={segment.segment_id}
@@ -195,7 +239,10 @@ export function TranscriptPanel({
                   </Timestamp>
                 </SegmentHeader>
               )}
-              <SegmentText $pending={isPending}>{segment.text}</SegmentText>
+              <SegmentText $pending={isPending}>
+                {segment.text}
+                <EditedMark segment={segment} />
+              </SegmentText>
             </SegmentItem>
           );
         })}

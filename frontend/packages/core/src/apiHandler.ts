@@ -18,6 +18,8 @@ import {
   GetSegmentsParams,
   TranscriptionLanguagesResponse,
   GetUserSettingsParams,
+  EditSegmentParams,
+  RevertSegmentParams,
   UpsertUserSettingsParams,
   DeleteUserSettingsParams,
   GetProjectGlossaryParams,
@@ -395,6 +397,23 @@ class ApiHandler {
     );
   }
 
+  private segmentPath(p: RevertSegmentParams): string {
+    return `/transcription/segments/${encodeURIComponent(p.playlistId)}/${encodeURIComponent(p.versionId)}/${encodeURIComponent(p.segmentId)}`;
+  }
+
+  /** Correct a segment's text and/or speaker; the original is kept for revert. */
+  async editSegment(params: EditSegmentParams): Promise<StoredSegment> {
+    return this.patch<StoredSegment>(this.segmentPath(params), {
+      text: params.text,
+      speaker: params.speaker,
+    });
+  }
+
+  /** Discard a user edit and restore the transcriber's text and speaker. */
+  async revertSegment(params: RevertSegmentParams): Promise<StoredSegment> {
+    return this.post<StoredSegment>(`${this.segmentPath(params)}/revert`);
+  }
+
   /** Languages the configured transcription provider supports, plus its default. */
   async getTranscriptionLanguages(): Promise<TranscriptionLanguagesResponse> {
     return this.get<TranscriptionLanguagesResponse>('/transcription/languages');
@@ -424,9 +443,7 @@ class ApiHandler {
   async getProjectGlossary(
     params: GetProjectGlossaryParams
   ): Promise<ProjectGlossary> {
-    return this.get<ProjectGlossary>(
-      `/projects/${params.projectId}/glossary`
-    );
+    return this.get<ProjectGlossary>(`/projects/${params.projectId}/glossary`);
   }
 
   async upsertProjectGlossary(
@@ -584,7 +601,9 @@ class ApiHandler {
     return body.results;
   }
 
-  async uploadAttachment(file: File): Promise<{ id: string; filename: string }> {
+  async uploadAttachment(
+    file: File
+  ): Promise<{ id: string; filename: string }> {
     const formData = new FormData();
     formData.append('file', file);
     const response = await this.axiosInstance.postForm<{

@@ -139,6 +139,27 @@ class StorageProviderBase:
         """Create or update a segment. Returns (segment, is_new)."""
         raise NotImplementedError()
 
+    async def edit_segment(
+        self,
+        playlist_id: str,
+        version_id: str,
+        segment_id: str,
+        edited_by: str,
+        text: Optional[str] = None,
+        speaker: Optional[str] = None,
+    ) -> Optional["StoredSegment"]:
+        """Apply a user edit, keeping the transcriber's original for revert.
+
+        Returns None if the segment does not exist.
+        """
+        raise NotImplementedError()
+
+    async def revert_segment(
+        self, playlist_id: str, version_id: str, segment_id: str
+    ) -> Optional["StoredSegment"]:
+        """Restore a segment's original text and speaker. None if not found."""
+        raise NotImplementedError()
+
     async def get_segments_for_version(
         self, playlist_id: str, version_id: str
     ) -> list["StoredSegment"]:

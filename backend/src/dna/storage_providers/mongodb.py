@@ -412,9 +412,17 @@ class MongoDBStorageProvider(StorageProviderBase):
         # update that lists the same field in both `$set` and `$setOnInsert`.
         # `playlist_id`/`version_id` stay in `$setOnInsert` because they aren't
         # part of `StoredSegmentCreate` (they come from the enclosing context).
+        fields = data.model_dump()
+        # A user edit outranks the transcriber: a refinement of an edited
+        # segment updates the stored original (what revert restores) instead
+        # of overwriting the user's text and speaker.
+        if existing is not None and existing.get("edited_at") is not None:
+            fields["original_text"] = fields.pop("text")
+            fields["original_speaker"] = fields.pop("speaker")
+
         update: dict[str, Any] = {
             "$set": {
-                **data.model_dump(),
+                **fields,
                 "updated_at": now,
             },
             "$setOnInsert": {
@@ -429,6 +437,100 @@ class MongoDBStorageProvider(StorageProviderBase):
         )
         result["_id"] = str(result["_id"])
         return StoredSegment(**result), is_new
+
+    async def edit_segment(
+        self,
+        playlist_id: str,
+        version_id: str,
+        segment_id: str,
+        edited_by: str,
+        text: Optional[str] = None,
+        speaker: Optional[str] = None,
+    ) -> Optional[StoredSegment]:
+        """Apply a user edit, keeping the transcriber's original for revert."""
+        query = {
+            "segment_id": segment_id,
+            "playlist_id": playlist_id,
+            "version_id": version_id,
+        }
+        existing = await self.segments_collection.find_one(query)
+        if existing is None:
+            return None
+
+        already_edited = existing.get("edited_at") is not None
+        original_text = (
+            existing.get("original_text") if already_edited else existing.get("text")
+        )
+        original_speaker = (
+            existing.get("original_speaker")
+            if already_edited
+            else existing.get("speaker")
+        )
+        new_text = existing.get("text") if text is None else text
+        new_speaker = existing.get("speaker") if speaker is None else speaker
+
+        # Editing a segment back to the transcriber's values is a revert.
+        if new_text == original_text and new_speaker == original_speaker:
+            return await self.revert_segment(playlist_id, version_id, segment_id)
+
+        now = datetime.now(timezone.utc)
+        result = await self.segments_collection.find_one_and_update(
+            query,
+            {
+                "$set": {
+                    "text": new_text,
+                    "speaker": new_speaker,
+                    "original_text": original_text,
+                    "original_speaker": original_speaker,
+                    "edited_at": now,
+                    "edited_by": edited_by,
+                    "updated_at": now,
+                }
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        if result is None:
+            return None
+        result["_id"] = str(result["_id"])
+        return StoredSegment(**result)
+
+    async def revert_segment(
+        self, playlist_id: str, version_id: str, segment_id: str
+    ) -> Optional[StoredSegment]:
+        """Restore a segment's original text and speaker."""
+        query = {
+            "segment_id": segment_id,
+            "playlist_id": playlist_id,
+            "version_id": version_id,
+        }
+        existing = await self.segments_collection.find_one(query)
+        if existing is None:
+            return None
+        if existing.get("edited_at") is None:
+            existing["_id"] = str(existing["_id"])
+            return StoredSegment(**existing)
+
+        result = await self.segments_collection.find_one_and_update(
+            query,
+            {
+                "$set": {
+                    "text": existing.get("original_text"),
+                    "speaker": existing.get("original_speaker"),
+                    "updated_at": datetime.now(timezone.utc),
+                },
+                "$unset": {
+                    "original_text": "",
+                    "original_speaker": "",
+                    "edited_at": "",
+                    "edited_by": "",
+                },
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        if result is None:
+            return None
+        result["_id"] = str(result["_id"])
+        return StoredSegment(**result)
 
     async def get_segments_for_version(
         self, playlist_id: str, version_id: str

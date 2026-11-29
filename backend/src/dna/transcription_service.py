@@ -425,7 +425,7 @@ class TranscriptionService:
             )
 
             try:
-                await self.storage_provider.upsert_segment(
+                result = await self.storage_provider.upsert_segment(
                     playlist_id=playlist_id,
                     version_id=version_id,
                     segment_id=segment_id,
@@ -434,6 +434,20 @@ class TranscriptionService:
                 stored += 1
             except Exception:
                 logger.exception("Failed to upsert segment %s", segment_id)
+                continue
+
+            # The segment carries a user edit, which the upsert preserved.
+            # Broadcast the edited values too, or this tick would put the
+            # transcriber's text back on every open client.
+            stored_segment = result[0] if isinstance(result, tuple) else None
+            edited_at = getattr(stored_segment, "edited_at", None)
+            if stored_segment is not None and isinstance(edited_at, datetime):
+                seg["original_text"] = stored_segment.original_text
+                seg["original_speaker"] = stored_segment.original_speaker
+                seg["text"] = stored_segment.text
+                seg["speaker"] = stored_segment.speaker
+                seg["edited_at"] = edited_at.isoformat()
+                seg["edited_by"] = stored_segment.edited_by
 
         envelope: dict[str, Any] = {
             "type": "transcript",

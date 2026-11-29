@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Optional, cast
+from typing import Annotated, Any, Optional, cast
 
 from fastapi import (
     Depends,
@@ -85,6 +85,7 @@ from dna.models import (
     Shot,
     StatusOption,
     StoredSegment,
+    StoredSegmentEdit,
     Task,
     Transcript,
     TranscriptionLanguagesResponse,
@@ -679,6 +680,8 @@ async def websocket_endpoint(websocket: WebSocket):
     - bot.status_changed: Bot status updates
     - transcription.completed / transcription.error: Transcription lifecycle events
     - session.in_review_changed: Session in-review version or pin state changed
+    - segment.updated: A user edited or reverted a stored transcript segment
+      (`playlist_id`, `version_id`, `segment`)
 
     Most events use `{"type": "event.type", "payload": {...}}`. The
     `transcript` event is flat — the whole message IS the payload so it can
@@ -2785,6 +2788,93 @@ async def get_segments_for_version(
         return await storage_provider.get_segments_for_version(playlist_id, version_id)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+def _segment_updated_payload(segment: StoredSegment) -> dict[str, Any]:
+    return {
+        "playlist_id": segment.playlist_id,
+        "version_id": segment.version_id,
+        "segment": segment.model_dump(mode="json", by_alias=True),
+    }
+
+
+@app.patch(
+    "/transcription/segments/{playlist_id}/{version_id}/{segment_id}",
+    tags=["Transcription"],
+    summary="Edit a segment",
+    description=(
+        "Correct a stored segment's text and/or speaker. The transcriber's "
+        "original is kept on the segment (`original_text`, `original_speaker`) "
+        "so the edit can be reverted, and later refinements from the "
+        "transcriber no longer overwrite the edited values. Editing a segment "
+        "back to its original values reverts it. Emits `segment.updated`."
+    ),
+    response_model=StoredSegment,
+    responses=error_responses(400, 404),
+)
+async def edit_segment(
+    playlist_id: str,
+    version_id: str,
+    segment_id: str,
+    edit: StoredSegmentEdit,
+    storage_provider: StorageProviderDep,
+    user_email: CurrentUserDep,
+) -> StoredSegment:
+    """Apply a user edit to a transcript segment."""
+    text = edit.text.strip() if edit.text is not None else None
+    speaker = edit.speaker.strip() if edit.speaker is not None else None
+    if text is None and speaker is None:
+        raise HTTPException(status_code=400, detail="Provide text and/or speaker")
+    if text == "":
+        raise HTTPException(status_code=400, detail="Segment text cannot be empty")
+    if speaker == "":
+        raise HTTPException(status_code=400, detail="Speaker cannot be empty")
+
+    segment = await storage_provider.edit_segment(
+        playlist_id=playlist_id,
+        version_id=version_id,
+        segment_id=segment_id,
+        edited_by=user_email,
+        text=text,
+        speaker=speaker,
+    )
+    if segment is None:
+        raise HTTPException(status_code=404, detail="Segment not found")
+    await get_event_publisher().publish(
+        EventType.SEGMENT_UPDATED, _segment_updated_payload(segment)
+    )
+    return segment
+
+
+@app.post(
+    "/transcription/segments/{playlist_id}/{version_id}/{segment_id}/revert",
+    tags=["Transcription"],
+    summary="Revert a segment to the original",
+    description=(
+        "Discard a user edit and restore the transcriber's text and speaker. "
+        "A segment that was never edited is returned unchanged. Emits "
+        "`segment.updated`."
+    ),
+    response_model=StoredSegment,
+    responses=error_responses(404),
+)
+async def revert_segment(
+    playlist_id: str,
+    version_id: str,
+    segment_id: str,
+    storage_provider: StorageProviderDep,
+    _: CurrentUserDep,
+) -> StoredSegment:
+    """Restore a transcript segment's original text and speaker."""
+    segment = await storage_provider.revert_segment(
+        playlist_id=playlist_id, version_id=version_id, segment_id=segment_id
+    )
+    if segment is None:
+        raise HTTPException(status_code=404, detail="Segment not found")
+    await get_event_publisher().publish(
+        EventType.SEGMENT_UPDATED, _segment_updated_payload(segment)
+    )
+    return segment
 
 
 @app.get(

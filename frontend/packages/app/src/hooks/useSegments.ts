@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   StoredSegment,
   type DNAEvent,
+  type SegmentUpdatedEventPayload,
   type TranscriptEventPayload,
 } from '@dna/core';
 import {
@@ -24,6 +25,13 @@ export interface UseSegmentsResult {
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
+  /** Save a correction to a segment's text and/or speaker. */
+  editSegment: (
+    segmentId: string,
+    changes: { text?: string; speaker?: string }
+  ) => Promise<void>;
+  /** Restore a segment's original text and speaker. */
+  revertSegment: (segmentId: string) => Promise<void>;
 }
 
 /**
@@ -146,7 +154,64 @@ export function useSegments({
     enabled: isEnabled,
   });
 
+  // Edits and reverts go through the manager like any confirmed segment, so
+  // they replace the entry by `segment_id` and survive later transcript ticks.
+  const applySegment = useCallback(
+    (segment: StoredSegment) => {
+      if (
+        segment.playlist_id !== playlistId ||
+        segment.version_id !== versionId
+      ) {
+        return;
+      }
+      const next = mergeConfirmed([segment]);
+      setLiveSegments(next);
+      queryClient.setQueryData<StoredSegment[]>(queryKey, next);
+    },
+    [mergeConfirmed, queryClient, queryKey, playlistId, versionId]
+  );
+
+  const handleSegmentUpdated = useCallback(
+    (event: DNAEvent<SegmentUpdatedEventPayload>) => {
+      applySegment(event.payload.segment as unknown as StoredSegment);
+    },
+    [applySegment]
+  );
+
+  useEventSubscription<SegmentUpdatedEventPayload>(
+    'segment.updated',
+    handleSegmentUpdated,
+    { enabled: isEnabled }
+  );
+
+  const editSegment = useCallback(
+    async (segmentId: string, changes: { text?: string; speaker?: string }) => {
+      if (playlistId == null || versionId == null) return;
+      applySegment(
+        await apiHandler.editSegment({
+          playlistId,
+          versionId,
+          segmentId,
+          ...changes,
+        })
+      );
+    },
+    [applySegment, playlistId, versionId]
+  );
+
+  const revertSegment = useCallback(
+    async (segmentId: string) => {
+      if (playlistId == null || versionId == null) return;
+      applySegment(
+        await apiHandler.revertSegment({ playlistId, versionId, segmentId })
+      );
+    },
+    [applySegment, playlistId, versionId]
+  );
+
   return {
+    editSegment,
+    revertSegment,
     segments: liveSegments ?? data ?? [],
     isLoading,
     isError,
