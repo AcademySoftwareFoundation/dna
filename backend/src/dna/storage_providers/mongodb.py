@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from bson import ObjectId
-from pymongo import AsyncMongoClient, ReturnDocument
+from pymongo import AsyncMongoClient, ReturnDocument, UpdateOne
 
 from dna.models.draft_note import DraftNote, DraftNoteUpdate
 from dna.models.playlist_metadata import PlaylistMetadata, PlaylistMetadataUpdate
@@ -24,7 +24,12 @@ from dna.models.qc_check import (
     NoteQCCheckUpdate,
 )
 from dna.models.session import Session
-from dna.models.stored_segment import StoredSegment, StoredSegmentCreate
+from dna.models.stored_segment import (
+    SpeakerRename,
+    StoredSegment,
+    StoredSegmentCreate,
+)
+from dna.speaker_renames import rename_update
 from dna.models.user_settings import UserSettings, UserSettingsUpdate
 from dna.storage_providers.storage_provider_base import StorageProviderBase
 
@@ -396,6 +401,7 @@ class MongoDBStorageProvider(StorageProviderBase):
         version_id: str,
         segment_id: str,
         data: StoredSegmentCreate,
+        speaker_renames: Optional[list[SpeakerRename]] = None,
     ) -> tuple[StoredSegment, bool]:
         """Create or update a segment. Returns (segment, is_new)."""
         now = datetime.now(timezone.utc)
@@ -416,9 +422,30 @@ class MongoDBStorageProvider(StorageProviderBase):
         # A user edit outranks the transcriber: a refinement of an edited
         # segment updates the stored original (what revert restores) instead
         # of overwriting the user's text and speaker.
+        raw_speaker = fields.get("speaker")
+        rule = next(
+            (
+                r
+                for r in speaker_renames or []
+                if raw_speaker and r.original == raw_speaker
+            ),
+            None,
+        )
         if existing is not None and existing.get("edited_at") is not None:
             fields["original_text"] = fields.pop("text")
             fields["original_speaker"] = fields.pop("speaker")
+            # Follow the rule if the transcriber re-attributes the segment.
+            if rule is not None and existing.get("speaker_from_rule"):
+                fields["speaker"] = rule.name
+        elif rule is not None and not (existing or {}).get("speaker_rule_exempt"):
+            # A session rename rule covers this speaker: store the chosen name
+            # and keep the transcriber's attribution as the original.
+            fields["original_text"] = fields["text"]
+            fields["original_speaker"] = raw_speaker
+            fields["speaker"] = rule.name
+            fields["edited_at"] = now
+            fields["edited_by"] = rule.created_by
+            fields["speaker_from_rule"] = True
 
         update: dict[str, Any] = {
             "$set": {
@@ -474,20 +501,23 @@ class MongoDBStorageProvider(StorageProviderBase):
             return await self.revert_segment(playlist_id, version_id, segment_id)
 
         now = datetime.now(timezone.utc)
+        update: dict[str, Any] = {
+            "$set": {
+                "text": new_text,
+                "speaker": new_speaker,
+                "original_text": original_text,
+                "original_speaker": original_speaker,
+                "edited_at": now,
+                "edited_by": edited_by,
+                "updated_at": now,
+            }
+        }
+        # A speaker set by hand is the user's call from here on: speaker
+        # rename rules leave it alone.
+        if new_speaker != existing.get("speaker"):
+            update["$unset"] = {"speaker_from_rule": ""}
         result = await self.segments_collection.find_one_and_update(
-            query,
-            {
-                "$set": {
-                    "text": new_text,
-                    "speaker": new_speaker,
-                    "original_text": original_text,
-                    "original_speaker": original_speaker,
-                    "edited_at": now,
-                    "edited_by": edited_by,
-                    "updated_at": now,
-                }
-            },
-            return_document=ReturnDocument.AFTER,
+            query, update, return_document=ReturnDocument.AFTER
         )
         if result is None:
             return None
@@ -510,19 +540,25 @@ class MongoDBStorageProvider(StorageProviderBase):
             existing["_id"] = str(existing["_id"])
             return StoredSegment(**existing)
 
+        restored: dict[str, Any] = {
+            "text": existing.get("original_text"),
+            "speaker": existing.get("original_speaker"),
+            "updated_at": datetime.now(timezone.utc),
+        }
+        # Reverting a rule-renamed segment is a deliberate exception to the
+        # rule, so the rule must not rename it again on the next tick.
+        if existing.get("speaker_from_rule"):
+            restored["speaker_rule_exempt"] = True
         result = await self.segments_collection.find_one_and_update(
             query,
             {
-                "$set": {
-                    "text": existing.get("original_text"),
-                    "speaker": existing.get("original_speaker"),
-                    "updated_at": datetime.now(timezone.utc),
-                },
+                "$set": restored,
                 "$unset": {
                     "original_text": "",
                     "original_speaker": "",
                     "edited_at": "",
                     "edited_by": "",
+                    "speaker_from_rule": "",
                 },
             },
             return_document=ReturnDocument.AFTER,
@@ -531,6 +567,30 @@ class MongoDBStorageProvider(StorageProviderBase):
             return None
         result["_id"] = str(result["_id"])
         return StoredSegment(**result)
+
+    async def rename_speaker(
+        self,
+        playlist_ids: list[str],
+        original: str,
+        name: str,
+        edited_by: str,
+    ) -> int:
+        """Rename a speaker on stored segments in these playlists."""
+        now = datetime.now(timezone.utc)
+        cursor = self.segments_collection.find(
+            {
+                "playlist_id": {"$in": playlist_ids},
+                "$or": [{"speaker": original}, {"original_speaker": original}],
+            }
+        )
+        operations = []
+        async for doc in cursor:
+            update = rename_update(doc, original, name, edited_by, now)
+            if update is not None:
+                operations.append(UpdateOne({"_id": doc["_id"]}, update))
+        if operations:
+            await self.segments_collection.bulk_write(operations, ordered=False)
+        return len(operations)
 
     async def get_segments_for_version(
         self, playlist_id: str, version_id: str

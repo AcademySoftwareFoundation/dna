@@ -99,6 +99,17 @@ class StoredSegment(BaseModel):
     edited_by: Optional[str] = Field(
         default=None, description="Email of the user who last edited this segment"
     )
+    speaker_from_rule: Optional[bool] = Field(
+        default=None,
+        description="True when the speaker was set by a session speaker rename rule",
+    )
+    speaker_rule_exempt: Optional[bool] = Field(
+        default=None,
+        description=(
+            "True when a user reverted a rule-renamed segment; speaker rename "
+            "rules skip it from then on"
+        ),
+    )
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
@@ -114,3 +125,51 @@ class StoredSegmentEdit(BaseModel):
 
     text: Optional[str] = Field(default=None, description="Corrected transcript text")
     speaker: Optional[str] = Field(default=None, description="Corrected speaker name")
+
+
+class SpeakerRename(BaseModel):
+    """A session rule renaming one transcriber attribution everywhere."""
+
+    original: str = Field(
+        description="The transcriber's speaker attribution, e.g. 'Speaker 1'"
+    )
+    name: str = Field(description="The name to show instead")
+    created_by: Optional[str] = Field(
+        default=None, description="Email of the user who created the rule"
+    )
+
+
+class SpeakerRenameRequest(BaseModel):
+    """Rename a speaker on every segment that the transcriber attributed to them."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"original": "Speaker 1", "name": "Sam Reviewer"}]
+        }
+    )
+
+    original: str = Field(
+        description="The transcriber's speaker attribution to match, e.g. 'Speaker 1'"
+    )
+    name: str = Field(
+        description=(
+            "The name to show instead. Send the same value as `original` to "
+            "remove the rule and restore the transcriber's attribution."
+        )
+    )
+
+
+class SpeakerRenameResponse(BaseModel):
+    """Result of applying a speaker rename."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"updated": 37, "playlist_ids": ["45", "46"], "sessions": 1}]
+        }
+    )
+
+    updated: int = Field(description="Stored segments changed")
+    playlist_ids: list[str] = Field(description="Playlists the rename covered")
+    sessions: int = Field(
+        description="Sessions the rule was saved on, for segments still to come"
+    )

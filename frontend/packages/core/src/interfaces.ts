@@ -420,6 +420,10 @@ export interface StoredSegment {
   /** Set while the segment carries a user edit; null/absent otherwise. */
   edited_at?: string | null;
   edited_by?: string | null;
+  /** True when the speaker was set by a session "apply to all" rename rule. */
+  speaker_from_rule?: boolean | null;
+  /** True when a user reverted a rule-renamed segment; rules skip it. */
+  speaker_rule_exempt?: boolean | null;
   created_at: string;
   updated_at: string;
 }
@@ -435,6 +439,21 @@ export interface EditSegmentParams {
   segmentId: string;
   text?: string;
   speaker?: string;
+}
+
+export interface RenameSpeakerParams {
+  /** Any playlist of the session; the rename covers the whole session. */
+  playlistId: string;
+  /** The transcriber's speaker attribution to match, e.g. "Speaker 1". */
+  original: string;
+  /** The name to show instead. Equal to `original` removes the rule. */
+  name: string;
+}
+
+export interface RenameSpeakerResponse {
+  updated: number;
+  playlist_ids: string[];
+  sessions: number;
 }
 
 export interface RevertSegmentParams {

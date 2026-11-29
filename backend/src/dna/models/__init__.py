@@ -86,6 +86,9 @@ from dna.models.session import (
 from dna.models.stored_segment import (
     StoredSegment,
     StoredSegmentCreate,
+    SpeakerRename,
+    SpeakerRenameRequest,
+    SpeakerRenameResponse,
     StoredSegmentEdit,
 )
 from dna.models.transcription import (
@@ -165,6 +168,9 @@ __all__ = [
     "StoredSegment",
     "StoredSegmentCreate",
     "StoredSegmentEdit",
+    "SpeakerRename",
+    "SpeakerRenameRequest",
+    "SpeakerRenameResponse",
     "BotSession",
     "BotStatus",
     "BotStatusEnum",

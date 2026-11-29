@@ -517,10 +517,11 @@ function VersionTranscriptRow({
   onCheckedChange: (checked: boolean) => void;
 }) {
   const { transcriptionEnabled } = useFeatureFlags();
-  const { segments, isLoading, editSegment, revertSegment } = useSegments({
-    playlistId,
-    versionId,
-  });
+  const { segments, isLoading, editSegment, revertSegment, renameSpeaker } =
+    useSegments({
+      playlistId,
+      versionId,
+    });
   const [expanded, setExpanded] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -598,6 +599,9 @@ function VersionTranscriptRow({
                     save(editSegment(seg.segment_id, changes))
                   }
                   onRevert={() => save(revertSegment(seg.segment_id))}
+                  onRenameAll={(original, name) =>
+                    save(renameSpeaker(original, name))
+                  }
                 />
               );
             }

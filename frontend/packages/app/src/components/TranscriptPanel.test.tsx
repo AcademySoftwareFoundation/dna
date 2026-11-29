@@ -5,6 +5,7 @@ import { TranscriptPanel } from './TranscriptPanel';
 
 const editSegment = vi.fn().mockResolvedValue(undefined);
 const revertSegment = vi.fn().mockResolvedValue(undefined);
+const renameSpeaker = vi.fn().mockResolvedValue(undefined);
 let segments: StoredSegment[] = [];
 
 vi.mock('../hooks', () => ({
@@ -15,6 +16,7 @@ vi.mock('../hooks', () => ({
     error: null,
     editSegment,
     revertSegment,
+    renameSpeaker,
   }),
 }));
 
@@ -135,6 +137,64 @@ describe('TranscriptPanel edit mode', () => {
     fireEvent.click(screen.getByRole('button', { name: /revert/i }));
 
     expect(revertSegment).toHaveBeenCalledWith('a:1');
+  });
+
+  it('offers Apply to all once a speaker was changed by hand', () => {
+    segments = [
+      seg({
+        speaker: 'Cameron',
+        original_text: 'hello wurld',
+        original_speaker: 'Speaker 1',
+        edited_at: '2026-11-29T12:05:00Z',
+      }),
+    ];
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: /apply to all/i }));
+
+    expect(renameSpeaker).toHaveBeenCalledWith('Speaker 1', 'Cameron');
+    expect(
+      screen.queryByRole('button', { name: /revert all/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers Revert all on a rule-renamed segment', () => {
+    segments = [
+      seg({
+        speaker: 'Cameron',
+        original_text: 'hello wurld',
+        original_speaker: 'Speaker 1',
+        edited_at: '2026-11-29T12:05:00Z',
+        speaker_from_rule: true,
+      }),
+    ];
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+
+    expect(
+      screen.queryByRole('button', { name: /apply to all/i })
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /revert all/i }));
+
+    expect(renameSpeaker).toHaveBeenCalledWith('Speaker 1', 'Speaker 1');
+  });
+
+  it('offers no Apply to all for a text-only edit', () => {
+    segments = [
+      seg({
+        text: 'hello world',
+        original_text: 'hello wurld',
+        original_speaker: 'Speaker 1',
+        edited_at: '2026-11-29T12:05:00Z',
+      }),
+    ];
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+
+    expect(
+      screen.queryByRole('button', { name: /apply to all/i })
+    ).not.toBeInTheDocument();
   });
 
   it('offers no Revert on unedited segments', () => {

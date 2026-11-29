@@ -20,6 +20,8 @@ import {
   GetUserSettingsParams,
   EditSegmentParams,
   RevertSegmentParams,
+  RenameSpeakerParams,
+  RenameSpeakerResponse,
   UpsertUserSettingsParams,
   DeleteUserSettingsParams,
   GetProjectGlossaryParams,
@@ -412,6 +414,19 @@ class ApiHandler {
   /** Discard a user edit and restore the transcriber's text and speaker. */
   async revertSegment(params: RevertSegmentParams): Promise<StoredSegment> {
     return this.post<StoredSegment>(`${this.segmentPath(params)}/revert`);
+  }
+
+  /**
+   * Rename a speaker on every segment the transcriber attributed to
+   * `original`, across the session, including segments still to come.
+   */
+  async renameSpeaker(
+    params: RenameSpeakerParams
+  ): Promise<RenameSpeakerResponse> {
+    return this.post<RenameSpeakerResponse>(
+      `/transcription/speaker-renames/${encodeURIComponent(params.playlistId)}`,
+      { original: params.original, name: params.name }
+    );
   }
 
   /** Languages the configured transcription provider supports, plus its default. */

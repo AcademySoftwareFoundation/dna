@@ -85,6 +85,9 @@ from dna.models import (
     Shot,
     StatusOption,
     StoredSegment,
+    SpeakerRename,
+    SpeakerRenameRequest,
+    SpeakerRenameResponse,
     StoredSegmentEdit,
     Task,
     Transcript,
@@ -682,6 +685,8 @@ async def websocket_endpoint(websocket: WebSocket):
     - session.in_review_changed: Session in-review version or pin state changed
     - segment.updated: A user edited or reverted a stored transcript segment
       (`playlist_id`, `version_id`, `segment`)
+    - speakers.renamed: A speaker was renamed across a session's segments
+      (`playlist_ids`, `original`, `name`); clients should reload segments
 
     Most events use `{"type": "event.type", "payload": {...}}`. The
     `transcript` event is flat — the whole message IS the payload so it can
@@ -2875,6 +2880,63 @@ async def revert_segment(
         EventType.SEGMENT_UPDATED, _segment_updated_payload(segment)
     )
     return segment
+
+
+@app.post(
+    "/transcription/speaker-renames/{playlist_id}",
+    tags=["Transcription"],
+    summary="Rename a speaker everywhere",
+    description=(
+        "Rename a speaker on every stored segment the transcriber attributed "
+        "to `original`, across all playlists of the session(s) this playlist "
+        "belongs to, and save the rename on those sessions so segments still "
+        "to come are renamed as they arrive. Matching is on the transcriber's "
+        "original attribution, not the displayed name. Segments whose speaker "
+        "a user set by hand, or that a user reverted, are left alone. Send "
+        "`name` equal to `original` to remove the rule and restore the "
+        "attribution. Emits `speakers.renamed`."
+    ),
+    response_model=SpeakerRenameResponse,
+    responses=error_responses(400),
+)
+async def rename_speaker(
+    playlist_id: str,
+    request: SpeakerRenameRequest,
+    storage_provider: StorageProviderDep,
+    user_email: CurrentUserDep,
+) -> SpeakerRenameResponse:
+    """Apply a speaker rename to a session's segments, present and future."""
+    original = request.original.strip()
+    name = request.name.strip()
+    if not original or not name:
+        raise HTTPException(
+            status_code=400, detail="Both original and name are required"
+        )
+
+    sessions = await storage_provider.get_sessions_containing_playlist(playlist_id)
+    playlist_ids = {playlist_id}
+    for session in sessions:
+        playlist_ids.update(session.playlist_ids)
+        rules = [r for r in session.speaker_renames if r.original != original]
+        if name != original:
+            rules.append(
+                SpeakerRename(original=original, name=name, created_by=user_email)
+            )
+        await storage_provider.update_session(
+            session.id, {"speaker_renames": [r.model_dump() for r in rules]}
+        )
+
+    covered = sorted(playlist_ids)
+    updated = await storage_provider.rename_speaker(
+        playlist_ids=covered, original=original, name=name, edited_by=user_email
+    )
+    await get_event_publisher().publish(
+        EventType.SPEAKERS_RENAMED,
+        {"playlist_ids": covered, "original": original, "name": name},
+    )
+    return SpeakerRenameResponse(
+        updated=updated, playlist_ids=covered, sessions=len(sessions)
+    )
 
 
 @app.get(

@@ -4,7 +4,8 @@ export type EventType =
   | 'transcription.completed'
   | 'transcription.error'
   | 'session.in_review_changed'
-  | 'segment.updated';
+  | 'segment.updated'
+  | 'speakers.renamed';
 
 export interface DNAEvent<T = unknown> {
   type: EventType;
@@ -51,6 +52,13 @@ export interface SegmentUpdatedEventPayload {
   version_id: string;
   /** The full stored segment after the change (a `StoredSegment`). */
   segment: Record<string, unknown>;
+}
+
+/** A speaker was renamed across a session's segments ("apply to all"). */
+export interface SpeakersRenamedEventPayload {
+  playlist_ids: string[];
+  original: string;
+  name: string;
 }
 
 export type EventCallback<T = unknown> = (event: DNAEvent<T>) => void;

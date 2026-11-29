@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styled, { css } from 'styled-components';
 import type { StoredSegment } from '@dna/core';
-import { Pencil, Check, Undo2 } from 'lucide-react';
+import { Pencil, Check, Undo2, Users } from 'lucide-react';
 
 /**
  * Shared transcript-editing pieces, used wherever a transcript is shown
@@ -114,7 +114,7 @@ const HeaderRight = styled.span`
   flex-shrink: 0;
 `;
 
-const RevertButton = styled.button`
+const ActionButton = styled.button`
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -150,6 +150,11 @@ interface EditableSegmentProps {
   flush?: boolean;
   onEdit: (changes: { text?: string; speaker?: string }) => void;
   onRevert: () => void;
+  /**
+   * Rename every segment the transcriber attributed to `original`, across the
+   * session and for segments still to come. `name === original` undoes it.
+   */
+  onRenameAll: (original: string, name: string) => void;
 }
 
 /**
@@ -162,6 +167,7 @@ export function EditableSegment({
   flush = false,
   onEdit,
   onRevert,
+  onRenameAll,
 }: EditableSegmentProps) {
   const savedSpeaker = segment.speaker ?? '';
   const [text, setText] = useState(segment.text);
@@ -184,6 +190,18 @@ export function EditableSegment({
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [text]);
+
+  // "Apply to all" is offered once this segment's speaker has been changed by
+  // hand; "Revert all" once a session rule is what named it.
+  const original = segment.original_speaker;
+  const ruleNamed = segment.speaker_from_rule === true;
+  const canApplyAll =
+    isEdited(segment) &&
+    !!original &&
+    !!segment.speaker &&
+    segment.speaker !== original &&
+    !ruleNamed;
+  const canRevertAll = ruleNamed && !!original;
 
   const commitText = () => {
     const next = text.trim();
@@ -224,8 +242,30 @@ export function EditableSegment({
           }}
         />
         <HeaderRight>
+          {canApplyAll && original && (
+            <ActionButton
+              type="button"
+              title={`Rename every "${original}" segment in this session to "${segment.speaker}", including new ones as they come in`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onRenameAll(original, segment.speaker ?? '')}
+            >
+              <Users size={11} />
+              Apply to all
+            </ActionButton>
+          )}
+          {canRevertAll && original && (
+            <ActionButton
+              type="button"
+              title={`Restore "${original}" on every segment renamed to "${segment.speaker}", and stop renaming new ones`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onRenameAll(original, original)}
+            >
+              <Undo2 size={11} />
+              Revert all
+            </ActionButton>
+          )}
           {isEdited(segment) && (
-            <RevertButton
+            <ActionButton
               type="button"
               title={originalSummary(segment)}
               // Keep focus where it is so a pending blur-save can't race the revert.
@@ -234,7 +274,7 @@ export function EditableSegment({
             >
               <Undo2 size={11} />
               Revert
-            </RevertButton>
+            </ActionButton>
           )}
           <Time>{timestamp}</Time>
         </HeaderRight>

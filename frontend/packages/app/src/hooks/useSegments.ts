@@ -4,6 +4,7 @@ import {
   StoredSegment,
   type DNAEvent,
   type SegmentUpdatedEventPayload,
+  type SpeakersRenamedEventPayload,
   type TranscriptEventPayload,
 } from '@dna/core';
 import {
@@ -32,6 +33,11 @@ export interface UseSegmentsResult {
   ) => Promise<void>;
   /** Restore a segment's original text and speaker. */
   revertSegment: (segmentId: string) => Promise<void>;
+  /**
+   * Rename every segment the transcriber attributed to `original`, across the
+   * session and for segments still to come. `name === original` undoes it.
+   */
+  renameSpeaker: (original: string, name: string) => Promise<void>;
 }
 
 /**
@@ -209,7 +215,49 @@ export function useSegments({
     [applySegment, playlistId, versionId]
   );
 
+  // A session-wide rename touches many segments at once, so reload them all.
+  // The manager is rebuilt because its live (pending) text is keyed by
+  // speaker name and would otherwise linger under the old name.
+  const reload = useCallback(async () => {
+    if (playlistId == null || versionId == null) return;
+    const key = `${playlistId}:${versionId}`;
+    const rest = await apiHandler.getSegmentsForVersion({
+      playlistId,
+      versionId,
+    });
+    if (activeKeyRef.current !== key) return;
+    managerRef.current!.clear();
+    const next = mergeConfirmed(rest);
+    setLiveSegments(next);
+    queryClient.setQueryData<StoredSegment[]>(queryKey, next);
+  }, [mergeConfirmed, queryClient, queryKey, playlistId, versionId]);
+
+  const handleSpeakersRenamed = useCallback(
+    (event: DNAEvent<SpeakersRenamedEventPayload>) => {
+      if (playlistId == null) return;
+      if (!event.payload.playlist_ids.includes(playlistId)) return;
+      void reload().catch(() => undefined);
+    },
+    [reload, playlistId]
+  );
+
+  useEventSubscription<SpeakersRenamedEventPayload>(
+    'speakers.renamed',
+    handleSpeakersRenamed,
+    { enabled: isEnabled }
+  );
+
+  const renameSpeaker = useCallback(
+    async (original: string, name: string) => {
+      if (playlistId == null) return;
+      await apiHandler.renameSpeaker({ playlistId, original, name });
+      await reload();
+    },
+    [reload, playlistId]
+  );
+
   return {
+    renameSpeaker,
     editSegment,
     revertSegment,
     segments: liveSegments ?? data ?? [],

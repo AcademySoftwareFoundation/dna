@@ -121,11 +121,18 @@ export function TranscriptPanel({
   const t = useNomenclature();
   const scrollRef = useRef<HTMLDivElement>(null);
   const { isConnected } = useConnectionStatus();
-  const { segments, isLoading, isError, error, editSegment, revertSegment } =
-    useSegments({
-      playlistId,
-      versionId,
-    });
+  const {
+    segments,
+    isLoading,
+    isError,
+    error,
+    editSegment,
+    revertSegment,
+    renameSpeaker,
+  } = useSegments({
+    playlistId,
+    versionId,
+  });
   const [isEditing, setIsEditing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -223,6 +230,9 @@ export function TranscriptPanel({
                   save(editSegment(segment.segment_id, changes))
                 }
                 onRevert={() => save(revertSegment(segment.segment_id))}
+                onRenameAll={(original, name) =>
+                  save(renameSpeaker(original, name))
+                }
               />
             );
           }

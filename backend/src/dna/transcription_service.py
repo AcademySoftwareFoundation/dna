@@ -263,6 +263,7 @@ class TranscriptionService:
             pending=pending,
             ts=ts,
             session_id=dna_session.id,
+            speaker_renames=getattr(dna_session, "speaker_renames", None),
         )
 
     async def ingest_extension_transcript(self, payload: dict[str, Any]) -> int:
@@ -315,6 +316,7 @@ class TranscriptionService:
                 pending=pending,
                 ts=ts,
                 session_id=dna_session.id,
+                speaker_renames=getattr(dna_session, "speaker_renames", None),
             )
 
         playlist_id = payload.get("playlist_id")
@@ -369,6 +371,7 @@ class TranscriptionService:
             pending=pending,
             ts=ts,
             session_id=target.id,
+            speaker_renames=getattr(target, "speaker_renames", None),
         )
 
     async def _store_and_broadcast(
@@ -381,11 +384,32 @@ class TranscriptionService:
         pending: list[dict[str, Any]],
         ts: Any,
         session_id: str | None = None,
+        speaker_renames: list[Any] | None = None,
     ) -> int:
-        """Upsert confirmed segments and broadcast the flat transcript envelope."""
+        """Upsert confirmed segments and broadcast the flat transcript envelope.
+
+        ``speaker_renames`` are the session's "apply to all" rules. Confirmed
+        segments are renamed when stored; the frame speaker and pending
+        segments are renamed here so live text shows the chosen name too.
+        """
         if self.storage_provider is None or self.event_publisher is None:
             logger.error("Providers not initialized")
             return 0
+
+        renames: dict[str, str] = (
+            {r.original: r.name for r in speaker_renames}
+            if isinstance(speaker_renames, list)
+            else {}
+        )
+        # Confirmed segments fall back to the frame speaker, so keep the
+        # transcriber's value for storage and rename only what is broadcast.
+        raw_speaker = speaker
+        if renames:
+            speaker = renames.get(speaker, speaker)
+            pending = [
+                {**seg, "speaker": renames.get(seg.get("speaker"), seg.get("speaker"))}
+                for seg in pending
+            ]
 
         stored = 0
 
@@ -414,7 +438,7 @@ class TranscriptionService:
             segment_create = StoredSegmentCreate(
                 segment_id=segment_id,
                 text=text,
-                speaker=seg.get("speaker") or speaker,
+                speaker=seg.get("speaker") or raw_speaker,
                 language=seg.get("language"),
                 start_time=seg.get("start_time"),
                 end_time=seg.get("end_time"),
@@ -425,11 +449,15 @@ class TranscriptionService:
             )
 
             try:
+                upsert_kwargs: dict[str, Any] = {}
+                if renames:
+                    upsert_kwargs["speaker_renames"] = speaker_renames
                 result = await self.storage_provider.upsert_segment(
                     playlist_id=playlist_id,
                     version_id=version_id,
                     segment_id=segment_id,
                     data=segment_create,
+                    **upsert_kwargs,
                 )
                 stored += 1
             except Exception:
