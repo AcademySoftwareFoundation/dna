@@ -11,7 +11,7 @@ The TSC has final authority over project decisions. Voting members:
 
 | Name | GitHub | Organization | Role |
 | --- | --- | --- | --- |
-| James Spadafora | [@jspada200](https://github.com/jspada200) | Industrial Light & Magic | Chair |
+| James Spadafora | [@jspada200](https://github.com/jspada200) | Sony Pictures Imageworks | Chair |
 | Cameron Target | [@camerontarget14](https://github.com/camerontarget14) | Phosphene | Co-Chair |
 | Olga Avramenko | [@oavramenko](https://github.com/oavramenko) | Sony Pictures Imageworks | TAC Representative |
 | Tommy Burnette | [@tommy-burnette](https://github.com/tommy-burnette) | Industrial Light & Magic | TSC Member |
@@ -26,7 +26,7 @@ Committers have write access to this repository. They review pull requests, acce
 
 | Name | GitHub | Organization | Areas |
 | --- | --- | --- | --- |
-| James Spadafora | [@jspada200](https://github.com/jspada200) | Industrial Light & Magic | Backend, authentication, deployment, RV integration |
+| James Spadafora | [@jspada200](https://github.com/jspada200) | Sony Pictures Imageworks | Backend, authentication, deployment, RV integration |
 | Cameron Target | [@camerontarget14](https://github.com/camerontarget14) | Phosphene | Frontend, documentation (`dna-docs`), browser extension, releases |
 | Tommy Burnette | [@tommy-burnette](https://github.com/tommy-burnette) | Industrial Light & Magic | Repository administration, governance |
 
