@@ -39,6 +39,8 @@ Two frame shapes arrive.
 | `bot.status_changed` | DNA dispatches (`joining`) or stops (`stopping`) a bot, and whenever the transcription provider reports a change (`waiting_room`, `in_call`, `transcribing`, `completed`, `failed`, `stopped`) | `platform`, `meeting_id`, `status`; `playlist_id` and `vexa_meeting_id` when known |
 | `transcription.completed` | The provider reports `completed` | Same payload as the triggering `bot.status_changed` |
 | `transcription.error` | The provider reports `failed` or `stopped` | Same payload as the triggering `bot.status_changed` |
+| `segment.updated` | A user edits or reverts a stored transcript segment (`PATCH /transcription/segments/{playlist_id}/{version_id}/{segment_id}` or its `/revert`) | `playlist_id`, `version_id`, and `segment`, the full stored segment after the change |
+| `speakers.renamed` | A speaker is renamed across a session (`POST /transcription/speaker-renames/{playlist_id}`) | `playlist_ids` covered by the rename, `original`, `name`. Many segments change at once, so reload them with `GET /transcription/segments/{playlist_id}/{version_id}` |
 
 ### Transcript frames
 
@@ -66,6 +68,13 @@ are what `GET /transcription/segments/{playlist_id}/{version_id}` returns.
 `pending` is provisional text that may still change; show it, do not store
 it. `version_id` is the playlist's in-review version at the time of the
 frame, from its [metadata](/api/concepts#how-a-review-flows).
+
+A confirmed segment that a user has edited, or that a session speaker rename
+covers, arrives with the edited `text` and `speaker`, plus `original_text`,
+`original_speaker`, `edited_at` and `edited_by`. The transcriber's later
+refinements update the originals and leave the edit in place. With a speaker
+rename in effect, the frame's `speaker` and the `pending` segments carry the
+chosen name too.
 
 ## Inbound transcript ingest
 
