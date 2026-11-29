@@ -29,8 +29,8 @@ from dna.models.stored_segment import (
     StoredSegment,
     StoredSegmentCreate,
 )
-from dna.speaker_renames import rename_update
 from dna.models.user_settings import UserSettings, UserSettingsUpdate
+from dna.speaker_renames import rename_update
 from dna.storage_providers.storage_provider_base import StorageProviderBase
 
 

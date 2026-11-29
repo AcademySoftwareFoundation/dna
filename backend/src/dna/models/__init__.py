@@ -84,11 +84,11 @@ from dna.models.session import (
     SessionTranscriptionUpdate,
 )
 from dna.models.stored_segment import (
-    StoredSegment,
-    StoredSegmentCreate,
     SpeakerRename,
     SpeakerRenameRequest,
     SpeakerRenameResponse,
+    StoredSegment,
+    StoredSegmentCreate,
     StoredSegmentEdit,
 )
 from dna.models.transcription import (
