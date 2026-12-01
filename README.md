@@ -147,7 +147,7 @@ For information on how to contribute to DNA please visit: [CONTRIBUTING.md](http
 The DNA project is part of the [Academy Software
 Foundation](https://www.aswf.io/), a part of the Linux Foundation formed in
 collaboration with the Academy of Motion Picture Arts and Sciences. The
-[Technical Charter](ASWF/Technical-Charter.md) and [Project
+[Technical Charter](https://github.com/AcademySoftwareFoundation/foundation/blob/main/project_charters/dailies-notes-assistant_charter.pdf) and [Project
 Governance](GOVERNANCE.md) explain how the project is run, who makes
 decisions, etc. Please be aware of our [Code of Conduct](CODE_OF_CONDUCT.md).
 
