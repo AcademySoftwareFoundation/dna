@@ -29,6 +29,7 @@ Committers have write access to this repository. They review pull requests, acce
 | James Spadafora | [@jspada200](https://github.com/jspada200) | Sony Pictures Imageworks | Backend, authentication, deployment, RV integration |
 | Cameron Target | [@camerontarget14](https://github.com/camerontarget14) | Phosphene | Frontend, documentation (`dna-docs`), browser extension, releases |
 | Tommy Burnette | [@tommy-burnette](https://github.com/tommy-burnette) | Industrial Light & Magic | Repository administration, governance |
+| Cottalango Leon | [@loorthu](https://github.com/loorthu) | Sony Pictures Imageworks | experimental work and downstream testing |
 
 <!-- TODO(TSC): confirm this list against the repo's actual write-access settings before merging. Add or remove rows to match. -->
 
@@ -38,9 +39,9 @@ Committers have write access to this repository. They review pull requests, acce
 | --- | --- | --- |
 | Backend (FastAPI, providers, transcription) | `backend/` | @jspada200 |
 | Frontend | `frontend/` | @camerontarget14, @jspada200 |
-| Browser extension | `dna-browser-extension/` | @camerontarget14 |
+| Browser extension | `dna-browser-extension/` | @camerontarget14, @jspada200 |
 | Documentation site | `dna-docs/` | @camerontarget14 |
-| Evals and experiments | `evals/`, `experimental/` | @jspada200 |
+| Evals and experiments | `evals/`, `experimental/` | @camerontarget14, @jspada200 |
 | Governance and ASWF files | `ASWF/`, `*.md` at root | TSC |
 
 ## Emeritus

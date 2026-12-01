@@ -7,8 +7,8 @@ This file describes how Dailies Notes Assistant (DNA) is versioned and released:
 
 ## Cadence
 
-- **First major release:** v1.0.0, December 2026.
-- **Feature releases:** every two months after v1.0.0, in February, April, June, August, October and December. Each one is a minor version (v1.1.0, v1.2.0, and so on).
+- **First major release:** v1.0.0, December 2026/January 2027.
+- **Feature releases:** every 2 months after v1.0.0. Each one is a minor version (v1.1.0, v1.2.0, and so on).
 - **Patch releases:** whenever needed between feature releases, for bug fixes and security fixes.
 - **Out-of-cycle releases:** a significant new feature (for example a new production tracking provider) can ship in its own minor release when the TSC agrees, instead of waiting for the next scheduled one.
 
