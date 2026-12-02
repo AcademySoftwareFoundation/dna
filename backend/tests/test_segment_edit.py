@@ -14,8 +14,10 @@ from dna.models.stored_segment import (
     StoredSegment,
     StoredSegmentCreate,
 )
-from dna.speaker_renames import rename_update
 from dna.storage_providers.mongodb import MongoDBStorageProvider
+from dna.transcription_providers.transcription_provider_base import (
+    TranscriptionProviderBase,
+)
 from dna.transcription_service import TranscriptionService
 
 NOW = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
@@ -327,9 +329,11 @@ def _rule_doc(**overrides) -> dict:
     )
 
 
-class TestRenameUpdate:
+class TestSpeakerRenameUpdate:
     def _apply(self, doc, original="Speaker 1", name="Cameron"):
-        return rename_update(doc, original, name, "sam@example.com", NOW)
+        return TranscriptionProviderBase.speaker_rename_update(
+            doc, original, name, "sam@example.com", NOW
+        )
 
     def test_untouched_segment_is_renamed_and_keeps_its_original(self):
         update = self._apply(_doc())

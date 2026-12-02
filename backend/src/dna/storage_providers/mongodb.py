@@ -30,8 +30,10 @@ from dna.models.stored_segment import (
     StoredSegmentCreate,
 )
 from dna.models.user_settings import UserSettings, UserSettingsUpdate
-from dna.speaker_renames import rename_update
 from dna.storage_providers.storage_provider_base import StorageProviderBase
+from dna.transcription_providers.transcription_provider_base import (
+    TranscriptionProviderBase,
+)
 
 
 class MongoDBStorageProvider(StorageProviderBase):
@@ -584,7 +586,9 @@ class MongoDBStorageProvider(StorageProviderBase):
         )
         operations = []
         async for doc in cursor:
-            update = rename_update(doc, original, name, edited_by, now)
+            update = TranscriptionProviderBase.speaker_rename_update(
+                doc, original, name, edited_by, now
+            )
             if update is not None:
                 operations.append(UpdateOne({"_id": doc["_id"]}, update))
         if operations:
