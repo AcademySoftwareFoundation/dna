@@ -1,6 +1,6 @@
 # DNA Project Governance
 
-DNA is a project of the Academy Software Foundation and relies on the ASWF governance policies, supported by the Linux Foundation.
+DNA is a project of the Academy Software Foundation and relies on the ASWF governance policies, supported by the Linux Foundation. The project's scope and structure are set out in its [Technical Charter](https://github.com/AcademySoftwareFoundation/foundation/blob/main/project_charters/dailies-notes-assistant_charter.pdf).
 
 DNA aims to be governed in a transparent, accessible way for the benefit of the community. All participation in this project is open and not bound to corporate affiliation. Participants are bound to the project's [Code of Conduct](CODE_OF_CONDUCT.md).
 
