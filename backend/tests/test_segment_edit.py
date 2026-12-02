@@ -43,8 +43,7 @@ def _edited_doc(**overrides) -> dict:
     return _doc(
         **{
             "text": "hello world",
-            "original_text": "hello wurld",
-            "original_speaker": "Speaker 1",
+            "original": {"text": "hello wurld", "speaker": "Speaker 1"},
             "edited_at": NOW,
             "edited_by": "sam@example.com",
             **overrides,
@@ -97,8 +96,8 @@ class TestMongoEditSegment:
 
         assert result.text == "hello world"
         assert result.speaker == "Speaker 1"
-        assert result.original_text == "hello wurld"
-        assert result.original_speaker == "Speaker 1"
+        assert result.original.text == "hello wurld"
+        assert result.original.speaker == "Speaker 1"
         assert result.edited_by == "sam@example.com"
         assert result.edited_at is not None
 
@@ -112,8 +111,8 @@ class TestMongoEditSegment:
 
         assert result.text == "hello world"
         assert result.speaker == "Alex"
-        assert result.original_text == "hello wurld"
-        assert result.original_speaker == "Speaker 1"
+        assert result.original.text == "hello wurld"
+        assert result.original.speaker == "Speaker 1"
 
     @pytest.mark.asyncio
     async def test_editing_back_to_the_original_reverts(self, provider):
@@ -125,7 +124,7 @@ class TestMongoEditSegment:
 
         assert result.text == "hello wurld"
         assert result.edited_at is None
-        assert result.original_text is None
+        assert result.original is None
 
     @pytest.mark.asyncio
     async def test_edit_missing_segment_returns_none(self, provider):
@@ -147,7 +146,7 @@ class TestMongoEditSegment:
         assert result.speaker == "Speaker 1"
         assert result.edited_at is None
         assert result.edited_by is None
-        assert "original_text" not in segments.doc
+        assert "original" not in segments.doc
 
     @pytest.mark.asyncio
     async def test_revert_unedited_segment_is_a_no_op(self, provider):
@@ -182,8 +181,8 @@ class TestMongoEditSegment:
         assert is_new is False
         assert result.text == "hello world"
         assert result.speaker == "Speaker 1"
-        assert result.original_text == "hello wurld again"
-        assert result.original_speaker == "Speaker 2"
+        assert result.original.text == "hello wurld again"
+        assert result.original.speaker == "Speaker 2"
         assert result.absolute_end_time == "2026-11-29T12:00:02Z"
 
 
@@ -202,7 +201,11 @@ class TestBroadcastOfEditedSegment:
             platform="google_meet",
         )
         storage.upsert_segment.return_value = (
-            StoredSegment(**_edited_doc(original_text="hello wurld again")),
+            StoredSegment(
+                **_edited_doc(
+                    original={"text": "hello wurld again", "speaker": "Speaker 1"}
+                )
+            ),
             False,
         )
         publisher = AsyncMock()
@@ -232,7 +235,7 @@ class TestBroadcastOfEditedSegment:
 
         seg = publisher.ws_manager.broadcast.call_args.args[0]["confirmed"][0]
         assert seg["text"] == "hello world"
-        assert seg["original_text"] == "hello wurld again"
+        assert seg["original"]["text"] == "hello wurld again"
         assert seg["edited_by"] == "sam@example.com"
 
 
@@ -260,7 +263,7 @@ class TestEditSegmentEndpoint:
         assert response.status_code == 200
         body = response.json()
         assert body["text"] == "hello world"
-        assert body["original_text"] == "hello wurld"
+        assert body["original"] == {"text": "hello wurld", "speaker": "Speaker 1"}
         kwargs = storage.edit_segment.call_args.kwargs
         assert kwargs["segment_id"] == "abc:speaker-0:1"
         assert kwargs["text"] == "hello world"
@@ -315,11 +318,10 @@ def _rule_doc(**overrides) -> dict:
     return _doc(
         **{
             "speaker": "Cameron",
-            "original_text": "hello wurld",
-            "original_speaker": "Speaker 1",
+            "original": {"text": "hello wurld", "speaker": "Speaker 1"},
             "edited_at": NOW,
             "edited_by": "sam@example.com",
-            "speaker_from_rule": True,
+            "speaker_source": "rule",
             **overrides,
         }
     )
@@ -333,9 +335,11 @@ class TestRenameUpdate:
         update = self._apply(_doc())
 
         assert update["$set"]["speaker"] == "Cameron"
-        assert update["$set"]["original_speaker"] == "Speaker 1"
-        assert update["$set"]["original_text"] == "hello wurld"
-        assert update["$set"]["speaker_from_rule"] is True
+        assert update["$set"]["original"] == {
+            "text": "hello wurld",
+            "speaker": "Speaker 1",
+        }
+        assert update["$set"]["speaker_source"] == "rule"
         assert update["$set"]["edited_by"] == "sam@example.com"
 
     def test_other_speakers_are_skipped(self):
@@ -343,7 +347,9 @@ class TestRenameUpdate:
 
     def test_matches_original_not_displayed_name(self):
         # Displayed as "Speaker 1" by hand, but the transcriber said "Alex".
-        doc = _edited_doc(speaker="Speaker 1", original_speaker="Alex")
+        doc = _edited_doc(
+            speaker="Speaker 1", original={"text": "hello wurld", "speaker": "Alex"}
+        )
 
         assert self._apply(doc) is None
 
@@ -351,13 +357,13 @@ class TestRenameUpdate:
         update = self._apply(_edited_doc())
 
         assert update["$set"]["speaker"] == "Cameron"
-        assert "original_text" not in update["$set"]
+        assert "original" not in update["$set"]
 
     def test_hand_corrected_speaker_is_left_alone(self):
         assert self._apply(_edited_doc(speaker="Alex")) is None
 
     def test_reverted_segment_is_exempt(self):
-        assert self._apply(_doc(speaker_rule_exempt=True)) is None
+        assert self._apply(_doc(speaker_source="exempt")) is None
 
     def test_changing_a_rule_updates_rule_renamed_segments(self):
         update = self._apply(_rule_doc(), name="Cam T")
@@ -372,18 +378,17 @@ class TestRenameUpdate:
 
         assert update["$set"]["speaker"] == "Speaker 1"
         assert set(update["$unset"]) == {
-            "original_text",
-            "original_speaker",
+            "original",
             "edited_at",
             "edited_by",
-            "speaker_from_rule",
+            "speaker_source",
         }
 
     def test_removing_a_rule_keeps_a_text_edit(self):
         update = self._apply(_rule_doc(text="hello world"), name="Speaker 1")
 
         assert update["$set"]["speaker"] == "Speaker 1"
-        assert update["$unset"] == {"speaker_from_rule": ""}
+        assert update["$unset"] == {"speaker_source": ""}
 
     def test_removing_a_rule_ignores_segments_it_never_renamed(self):
         assert self._apply(_doc(), name="Speaker 1") is None
@@ -455,9 +460,9 @@ class TestMongoSpeakerRules:
 
         assert is_new is True
         assert result.speaker == "Cameron"
-        assert result.original_speaker == "Speaker 1"
-        assert result.original_text == "hello wurld"
-        assert result.speaker_from_rule is True
+        assert result.original.speaker == "Speaker 1"
+        assert result.original.text == "hello wurld"
+        assert result.speaker_source == "rule"
         assert result.edited_by == "sam@example.com"
 
     @pytest.mark.asyncio
@@ -488,7 +493,7 @@ class TestMongoSpeakerRules:
         )
 
         assert result.speaker == "Cameron"
-        assert result.original_text == "hello wurld again"
+        assert result.original.text == "hello wurld again"
 
     @pytest.mark.asyncio
     async def test_reverted_segment_is_not_renamed_again(self, provider):
@@ -496,7 +501,7 @@ class TestMongoSpeakerRules:
 
         reverted = await provider.revert_segment("42", "7", "abc:speaker-0:1")
         assert reverted.speaker == "Speaker 1"
-        assert segments.doc["speaker_rule_exempt"] is True
+        assert segments.doc["speaker_source"] == "exempt"
 
         result, _ = await provider.upsert_segment(
             "42", "7", "abc:speaker-0:1", self._incoming(), speaker_renames=[RULE]
@@ -514,7 +519,7 @@ class TestMongoSpeakerRules:
         )
 
         assert result.speaker == "Alex"
-        assert "speaker_from_rule" not in segments.doc
+        assert "speaker_source" not in segments.doc
 
 
 class TestServiceAppliesSpeakerRules:

@@ -138,8 +138,8 @@ function isEdited(segment: StoredSegment): boolean {
 }
 
 function originalSummary(segment: StoredSegment): string {
-  const speaker = segment.original_speaker || 'Unknown';
-  return `Original — ${speaker}: ${segment.original_text ?? ''}`;
+  const speaker = segment.original?.speaker || 'Unknown';
+  return `Original — ${speaker}: ${segment.original?.text ?? ''}`;
 }
 
 interface EditableSegmentProps {
@@ -193,8 +193,8 @@ export function EditableSegment({
 
   // "Apply to all" is offered once this segment's speaker has been changed by
   // hand; "Revert all" once a session rule is what named it.
-  const original = segment.original_speaker;
-  const ruleNamed = segment.speaker_from_rule === true;
+  const original = segment.original?.speaker;
+  const ruleNamed = segment.speaker_source === 'rule';
   const canApplyAll =
     isEdited(segment) &&
     !!original &&

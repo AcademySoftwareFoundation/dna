@@ -413,17 +413,19 @@ export interface StoredSegment {
   absolute_start_time: string;
   absolute_end_time: string;
   vexa_updated_at?: string;
-  /** Transcriber's text, present only while the segment carries a user edit. */
-  original_text?: string | null;
-  /** Transcriber's speaker, present only while the segment carries a user edit. */
-  original_speaker?: string | null;
+  /**
+   * The transcriber's text and speaker, present only while the segment
+   * carries a user edit (so it can be shown and reverted).
+   */
+  original?: { text?: string | null; speaker?: string | null } | null;
   /** Set while the segment carries a user edit; null/absent otherwise. */
   edited_at?: string | null;
   edited_by?: string | null;
-  /** True when the speaker was set by a session "apply to all" rename rule. */
-  speaker_from_rule?: boolean | null;
-  /** True when a user reverted a rule-renamed segment; rules skip it. */
-  speaker_rule_exempt?: boolean | null;
+  /**
+   * 'rule': the speaker was set by a session "apply to all" rename rule.
+   * 'exempt': a user reverted a rule-renamed segment, so rules skip it.
+   */
+  speaker_source?: 'rule' | 'exempt' | null;
   created_at: string;
   updated_at: string;
 }

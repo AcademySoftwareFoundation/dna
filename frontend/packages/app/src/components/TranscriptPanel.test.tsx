@@ -121,8 +121,7 @@ describe('TranscriptPanel edit mode', () => {
     segments = [
       seg({
         text: 'hello world',
-        original_text: 'hello wurld',
-        original_speaker: 'Speaker 1',
+        original: { text: 'hello wurld', speaker: 'Speaker 1' },
         edited_at: '2026-11-29T12:05:00Z',
         edited_by: 'sam@example.com',
       }),
@@ -143,8 +142,7 @@ describe('TranscriptPanel edit mode', () => {
     segments = [
       seg({
         speaker: 'Cameron',
-        original_text: 'hello wurld',
-        original_speaker: 'Speaker 1',
+        original: { text: 'hello wurld', speaker: 'Speaker 1' },
         edited_at: '2026-11-29T12:05:00Z',
       }),
     ];
@@ -163,10 +161,9 @@ describe('TranscriptPanel edit mode', () => {
     segments = [
       seg({
         speaker: 'Cameron',
-        original_text: 'hello wurld',
-        original_speaker: 'Speaker 1',
+        original: { text: 'hello wurld', speaker: 'Speaker 1' },
         edited_at: '2026-11-29T12:05:00Z',
-        speaker_from_rule: true,
+        speaker_source: 'rule',
       }),
     ];
     renderPanel();
@@ -184,8 +181,7 @@ describe('TranscriptPanel edit mode', () => {
     segments = [
       seg({
         text: 'hello world',
-        original_text: 'hello wurld',
-        original_speaker: 'Speaker 1',
+        original: { text: 'hello wurld', speaker: 'Speaker 1' },
         edited_at: '2026-11-29T12:05:00Z',
       }),
     ];

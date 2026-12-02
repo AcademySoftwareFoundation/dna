@@ -2809,7 +2809,7 @@ def _segment_updated_payload(segment: StoredSegment) -> dict[str, Any]:
     summary="Edit a segment",
     description=(
         "Correct a stored segment's text and/or speaker. The transcriber's "
-        "original is kept on the segment (`original_text`, `original_speaker`) "
+        "original is kept on the segment (`original`) "
         "so the edit can be reverted, and later refinements from the "
         "transcriber no longer overwrite the edited values. Editing a segment "
         "back to its original values reverts it. Emits `segment.updated`."

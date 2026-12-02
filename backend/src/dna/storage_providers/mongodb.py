@@ -432,20 +432,21 @@ class MongoDBStorageProvider(StorageProviderBase):
             None,
         )
         if existing is not None and existing.get("edited_at") is not None:
-            fields["original_text"] = fields.pop("text")
-            fields["original_speaker"] = fields.pop("speaker")
+            fields["original"] = {
+                "text": fields.pop("text"),
+                "speaker": fields.pop("speaker"),
+            }
             # Follow the rule if the transcriber re-attributes the segment.
-            if rule is not None and existing.get("speaker_from_rule"):
+            if rule is not None and existing.get("speaker_source") == "rule":
                 fields["speaker"] = rule.name
-        elif rule is not None and not (existing or {}).get("speaker_rule_exempt"):
+        elif rule is not None and (existing or {}).get("speaker_source") != "exempt":
             # A session rename rule covers this speaker: store the chosen name
             # and keep the transcriber's attribution as the original.
-            fields["original_text"] = fields["text"]
-            fields["original_speaker"] = raw_speaker
+            fields["original"] = {"text": fields["text"], "speaker": raw_speaker}
             fields["speaker"] = rule.name
             fields["edited_at"] = now
             fields["edited_by"] = rule.created_by
-            fields["speaker_from_rule"] = True
+            fields["speaker_source"] = "rule"
 
         update: dict[str, Any] = {
             "$set": {
@@ -485,19 +486,16 @@ class MongoDBStorageProvider(StorageProviderBase):
             return None
 
         already_edited = existing.get("edited_at") is not None
-        original_text = (
-            existing.get("original_text") if already_edited else existing.get("text")
-        )
-        original_speaker = (
-            existing.get("original_speaker")
+        original = (
+            existing.get("original") or {}
             if already_edited
-            else existing.get("speaker")
+            else {"text": existing.get("text"), "speaker": existing.get("speaker")}
         )
         new_text = existing.get("text") if text is None else text
         new_speaker = existing.get("speaker") if speaker is None else speaker
 
         # Editing a segment back to the transcriber's values is a revert.
-        if new_text == original_text and new_speaker == original_speaker:
+        if new_text == original.get("text") and new_speaker == original.get("speaker"):
             return await self.revert_segment(playlist_id, version_id, segment_id)
 
         now = datetime.now(timezone.utc)
@@ -505,8 +503,7 @@ class MongoDBStorageProvider(StorageProviderBase):
             "$set": {
                 "text": new_text,
                 "speaker": new_speaker,
-                "original_text": original_text,
-                "original_speaker": original_speaker,
+                "original": original,
                 "edited_at": now,
                 "edited_by": edited_by,
                 "updated_at": now,
@@ -514,8 +511,11 @@ class MongoDBStorageProvider(StorageProviderBase):
         }
         # A speaker set by hand is the user's call from here on: speaker
         # rename rules leave it alone.
-        if new_speaker != existing.get("speaker"):
-            update["$unset"] = {"speaker_from_rule": ""}
+        if (
+            new_speaker != existing.get("speaker")
+            and existing.get("speaker_source") == "rule"
+        ):
+            update["$unset"] = {"speaker_source": ""}
         result = await self.segments_collection.find_one_and_update(
             query, update, return_document=ReturnDocument.AFTER
         )
@@ -540,25 +540,24 @@ class MongoDBStorageProvider(StorageProviderBase):
             existing["_id"] = str(existing["_id"])
             return StoredSegment(**existing)
 
+        original = existing.get("original") or {}
         restored: dict[str, Any] = {
-            "text": existing.get("original_text"),
-            "speaker": existing.get("original_speaker"),
+            "text": original.get("text"),
+            "speaker": original.get("speaker"),
             "updated_at": datetime.now(timezone.utc),
         }
         # Reverting a rule-renamed segment is a deliberate exception to the
         # rule, so the rule must not rename it again on the next tick.
-        if existing.get("speaker_from_rule"):
-            restored["speaker_rule_exempt"] = True
+        if existing.get("speaker_source") == "rule":
+            restored["speaker_source"] = "exempt"
         result = await self.segments_collection.find_one_and_update(
             query,
             {
                 "$set": restored,
                 "$unset": {
-                    "original_text": "",
-                    "original_speaker": "",
+                    "original": "",
                     "edited_at": "",
                     "edited_by": "",
-                    "speaker_from_rule": "",
                 },
             },
             return_document=ReturnDocument.AFTER,
@@ -580,7 +579,7 @@ class MongoDBStorageProvider(StorageProviderBase):
         cursor = self.segments_collection.find(
             {
                 "playlist_id": {"$in": playlist_ids},
-                "$or": [{"speaker": original}, {"original_speaker": original}],
+                "$or": [{"speaker": original}, {"original.speaker": original}],
             }
         )
         operations = []

@@ -9,7 +9,7 @@ Backend operates as a passthrough for Vexa's transcript stream:
 """
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -41,6 +41,13 @@ class StoredSegmentCreate(BaseModel):
     vexa_updated_at: Optional[str] = Field(
         default=None, description="Vexa's updated_at timestamp"
     )
+
+
+class SegmentOriginal(BaseModel):
+    """What the transcriber produced for a segment a user has since edited."""
+
+    text: Optional[str] = Field(default=None, description="Transcriber's text")
+    speaker: Optional[str] = Field(default=None, description="Transcriber's speaker")
 
 
 class StoredSegment(BaseModel):
@@ -84,13 +91,12 @@ class StoredSegment(BaseModel):
     absolute_start_time: str
     absolute_end_time: str
     vexa_updated_at: Optional[str] = None
-    original_text: Optional[str] = Field(
+    original: Optional[SegmentOriginal] = Field(
         default=None,
-        description="Transcriber's text, kept while the segment carries a user edit",
-    )
-    original_speaker: Optional[str] = Field(
-        default=None,
-        description="Transcriber's speaker, kept while the segment carries a user edit",
+        description=(
+            "The transcriber's text and speaker, kept while the segment "
+            "carries a user edit so it can be reverted"
+        ),
     )
     edited_at: Optional[datetime] = Field(
         default=None,
@@ -99,15 +105,12 @@ class StoredSegment(BaseModel):
     edited_by: Optional[str] = Field(
         default=None, description="Email of the user who last edited this segment"
     )
-    speaker_from_rule: Optional[bool] = Field(
-        default=None,
-        description="True when the speaker was set by a session speaker rename rule",
-    )
-    speaker_rule_exempt: Optional[bool] = Field(
+    speaker_source: Optional[Literal["rule", "exempt"]] = Field(
         default=None,
         description=(
-            "True when a user reverted a rule-renamed segment; speaker rename "
-            "rules skip it from then on"
+            "`rule`: the speaker was set by a session speaker rename rule. "
+            "`exempt`: a user reverted a rule-renamed segment, so rules skip "
+            "it from then on. Null otherwise."
         ),
     )
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

@@ -2379,6 +2379,37 @@
         "title": "SearchResult",
         "type": "object"
       },
+      "SegmentOriginal": {
+        "description": "What the transcriber produced for a segment a user has since edited.",
+        "properties": {
+          "speaker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Transcriber's speaker",
+            "title": "Speaker"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Transcriber's text",
+            "title": "Text"
+          }
+        },
+        "title": "SegmentOriginal",
+        "type": "object"
+      },
       "SendSummaryEmailRequest": {
         "description": "Request model for sending a playlist summary email.",
         "examples": [
@@ -3074,29 +3105,16 @@
             ],
             "title": "Language"
           },
-          "original_speaker": {
+          "original": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/SegmentOriginal"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Transcriber's speaker, kept while the segment carries a user edit",
-            "title": "Original Speaker"
-          },
-          "original_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Transcriber's text, kept while the segment carries a user edit",
-            "title": "Original Text"
+            "description": "The transcriber's text and speaker, kept while the segment carries a user edit so it can be reverted"
           },
           "playlist_id": {
             "title": "Playlist Id",
@@ -3117,29 +3135,21 @@
             ],
             "title": "Speaker"
           },
-          "speaker_from_rule": {
+          "speaker_source": {
             "anyOf": [
               {
-                "type": "boolean"
+                "enum": [
+                  "rule",
+                  "exempt"
+                ],
+                "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "True when the speaker was set by a session speaker rename rule",
-            "title": "Speaker From Rule"
-          },
-          "speaker_rule_exempt": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "True when a user reverted a rule-renamed segment; speaker rename rules skip it from then on",
-            "title": "Speaker Rule Exempt"
+            "description": "`rule`: the speaker was set by a session speaker rename rule. `exempt`: a user reverted a rule-renamed segment, so rules skip it from then on. Null otherwise.",
+            "title": "Speaker Source"
           },
           "start_time": {
             "anyOf": [
@@ -7843,7 +7853,7 @@
     },
     "/transcription/segments/{playlist_id}/{version_id}/{segment_id}": {
       "patch": {
-        "description": "Correct a stored segment's text and/or speaker. The transcriber's original is kept on the segment (`original_text`, `original_speaker`) so the edit can be reverted, and later refinements from the transcriber no longer overwrite the edited values. Editing a segment back to its original values reverts it. Emits `segment.updated`.",
+        "description": "Correct a stored segment's text and/or speaker. The transcriber's original is kept on the segment (`original`) so the edit can be reverted, and later refinements from the transcriber no longer overwrite the edited values. Editing a segment back to its original values reverts it. Emits `segment.updated`.",
         "operationId": "edit_segment_transcription_segments__playlist_id___version_id___segment_id__patch",
         "parameters": [
           {

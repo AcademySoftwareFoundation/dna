@@ -12,13 +12,13 @@ a rule can be changed or removed later.
 from datetime import datetime
 from typing import Any, Optional
 
-_EDIT_FIELDS = ("original_text", "original_speaker", "edited_at", "edited_by")
+_EDIT_FIELDS = ("original", "edited_at", "edited_by")
 
 
 def original_speaker_of(doc: dict[str, Any]) -> Optional[str]:
     """The transcriber's attribution for a stored segment document."""
     if doc.get("edited_at") is not None:
-        return doc.get("original_speaker")
+        return (doc.get("original") or {}).get("speaker")
     return doc.get("speaker")
 
 
@@ -39,40 +39,40 @@ def rename_update(
     - a user set its speaker by hand to something else (a misattributed line
       they already fixed).
     """
-    if doc.get("speaker_rule_exempt"):
+    source = doc.get("speaker_source")
+    if source == "exempt":
         return None
     if original_speaker_of(doc) != original:
         return None
 
     edited = doc.get("edited_at") is not None
-    from_rule = bool(doc.get("speaker_from_rule"))
+    from_rule = source == "rule"
 
     if name == original:
         if not from_rule:
             return None
-        if doc.get("text") == doc.get("original_text"):
+        if doc.get("text") == (doc.get("original") or {}).get("text"):
             # The rule was the segment's only edit: back to untouched.
             return {
                 "$set": {"speaker": original, "updated_at": now},
                 "$unset": {
                     **{field: "" for field in _EDIT_FIELDS},
-                    "speaker_from_rule": "",
+                    "speaker_source": "",
                 },
             }
         return {
             "$set": {"speaker": original, "updated_at": now},
-            "$unset": {"speaker_from_rule": ""},
+            "$unset": {"speaker_source": ""},
         }
 
     if not edited:
         return {
             "$set": {
-                "original_text": doc.get("text"),
-                "original_speaker": original,
+                "original": {"text": doc.get("text"), "speaker": original},
                 "speaker": name,
                 "edited_at": now,
                 "edited_by": edited_by,
-                "speaker_from_rule": True,
+                "speaker_source": "rule",
                 "updated_at": now,
             }
         }
@@ -80,5 +80,5 @@ def rename_update(
     if from_rule and doc.get("speaker") == name:
         return None
     if from_rule or doc.get("speaker") == original:
-        return {"$set": {"speaker": name, "speaker_from_rule": True, "updated_at": now}}
+        return {"$set": {"speaker": name, "speaker_source": "rule", "updated_at": now}}
     return None

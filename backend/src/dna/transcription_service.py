@@ -470,8 +470,8 @@ class TranscriptionService:
             stored_segment = result[0] if isinstance(result, tuple) else None
             edited_at = getattr(stored_segment, "edited_at", None)
             if stored_segment is not None and isinstance(edited_at, datetime):
-                seg["original_text"] = stored_segment.original_text
-                seg["original_speaker"] = stored_segment.original_speaker
+                original = stored_segment.original
+                seg["original"] = original.model_dump() if original else None
                 seg["text"] = stored_segment.text
                 seg["speaker"] = stored_segment.speaker
                 seg["edited_at"] = edited_at.isoformat()

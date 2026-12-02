@@ -70,9 +70,9 @@ it. `version_id` is the playlist's in-review version at the time of the
 frame, from its [metadata](/api/concepts#how-a-review-flows).
 
 A confirmed segment that a user has edited, or that a session speaker rename
-covers, arrives with the edited `text` and `speaker`, plus `original_text`,
-`original_speaker`, `edited_at` and `edited_by`. The transcriber's later
-refinements update the originals and leave the edit in place. With a speaker
+covers, arrives with the edited `text` and `speaker`, plus `original`
+(the transcriber's `text` and `speaker`), `edited_at` and `edited_by`. The
+transcriber's later refinements update `original` and leave the edit in place. With a speaker
 rename in effect, the frame's `speaker` and the `pending` segments carry the
 chosen name too.
 
