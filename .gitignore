@@ -11,7 +11,11 @@ dist/
 .env.local
 *.mp3
 *.mp4
+# Docs-site hover clips are shipped assets, not captures.
+!dna-docs/static/video/*.mp4
 *.csv
+# Eval dataset for the jtaruc_001 prompt eval is a tracked input.
+!evals/promptfoo/devdays_2026/jtaruc_001/jtaruc_001.csv
 *.log
 experimental/spi/note_assistant_v2/backend/client_secret.json
 experimental/spi/note_assistant_v2/backend/token.json

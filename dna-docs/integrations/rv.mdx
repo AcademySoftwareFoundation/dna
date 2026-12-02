@@ -1,0 +1,111 @@
+---
+sidebar_position: 2
+slug: /rv
+title: RV Integration
+---
+
+import LiveRvSyncDemo from '@site/src/components/LiveRvSyncDemo';
+
+How to install the DNA package for RV, switch it on for your studio, and tell it where to find version IDs. For the day-to-day steps once it is installed, see the [RV Integration user guide](/docs/7-rv-integration).
+
+The package tells DNA which version is on screen in RV, so the version [in review](/docs/4-in-reivew) changes as a reviewer steps through the playlist. It works with both RV and OpenRV.
+
+<LiveRvSyncDemo caption="Each time the source changes in RV, the package sends DNA one request and DNA moves the version in review to match." />
+
+The version in review belongs to a DNA [session](/docs/sessions). RV drives the session you choose in its DNA menu and follows the playlist it has open in Flow Production Tracking, so a session can hold several playlists. Without a session, RV drives each playlist's own session, the same one the DNA web app uses.
+
+## What You Need
+
+- RV or OpenRV built with Qt 6 and PySide6. The package has been tested with RV 2025.1.0, RV 2026.0.1 and OpenRV 4.0.2.
+- Version 0.3 or later of the package. Earlier versions use a request DNA no longer acts on, so the version in review does not move.
+- The address of your studio's DNA web app, for example `https://dna.example.com`.
+- **Enable In Review** switched on in DNA's [settings](/docs/10-settings). It is already on if you use transcription.
+
+## Installing the Package
+
+The package lives in the [rv-dna repository](https://github.com/jspada200/rv-dna). On macOS, download or clone the repository and run this from inside it:
+
+```sh
+make install
+```
+
+This builds `dna-<version>.rvpkg` and installs it into `~/Library/Application Support/RV`. If RV is not at `/Applications/RV.app`, point the install at it:
+
+```sh
+make install RV_APP="/Applications/RV 2.app"
+```
+
+On Linux or Windows, run `make package` to build the `.rvpkg` file into `dist/`, then add it in RV with **Add Packages...** on the Packages tab described below.
+
+## Loading It in RV
+
+The package is optional, so RV installs it switched off. Open **RV > Preferences > Packages**, tick **Load** next to **DNA**, then restart RV.
+
+<Figure
+  src="img/7-rv-integration/rv-packages.png"
+  alt="RV's Preferences window on the Packages tab, with Installed and Load both ticked for the DNA package."
+  caption="The DNA package in RV's Packages preferences, with Load ticked."
+/>
+
+After the restart, RV has a **DNA** menu in its menu bar.
+
+To switch the package on for everyone who shares an RV support area, run `rvpkg -optin` on the installed `dna-<version>.rvpkg` instead of asking each person to tick Load.
+
+## How RV Finds the Version
+
+Whenever you open a version or the source on screen changes, RV works out which version it is and sets that version in review in DNA. A few rules decide whether the change reaches DNA:
+
+- **RV follows the playlist it has open.** It uses the playlist Screening Room reports as you browse Flow Production Tracking. Without Screening Room, it uses the playlist chosen at sign-in.
+- **The playlist has to be in the session.** If you chose a session and RV opens a playlist that is not in it, RV leaves DNA alone and says so. Add the playlist to the session in DNA first.
+- **The version has to be on the playlist.** Anything else loaded in RV is left alone.
+- **A pinned version stays put.** If someone has [pinned](/docs/4-in-reivew#pinning) the version in review, moving on in RV does not change it until it is unpinned.
+- **RV has to know which version a source is.** Sources it cannot identify are skipped.
+
+RV looks for the version ID in the places listed in `version_id_paths.json` in the package, in order. The defaults are:
+
+1. Media served by Flow Production Tracking, whose file URL contains `/file_serve/version/<id>/`.
+2. A `version_id` metadata field on the source.
+3. A `version_id` property on the source.
+
+Studios that track version IDs differently can edit that file before building the package.
+
+## The DNA Menu
+
+| Menu item | What it does |
+| --- | --- |
+| **Signed in as ...** / **Not signed in** | Shows who is signed in and which DNA session RV drives. |
+| **Playlist: ...** | The playlist RV is following, from Screening Room or from sign-in. |
+| **Sign In...** / **Sign Out** | Opens DNA's sign-in window, or forgets the saved sign-in. |
+| **Choose session...** | Picks the DNA session RV drives, or no session to drive each playlist's own. |
+| **Switch show/playlist...** | Reopens the sign-in window to change the show, or the playlist RV falls back to. |
+| **Set DNA URL...** | Changes the DNA web app address. Changing it signs you out. |
+| **Debug mode** | Shows each request to DNA, and DNA's answer, as a message over RV's viewer, and prints them in full to RV's console. |
+
+## Troubleshooting
+
+**There is no DNA menu.** Check that **Load** is ticked for DNA in **RV > Preferences > Packages**, then restart RV.
+
+**The sign-in window shows an error.** Check the address with **DNA > Set DNA URL...**. It should be the same address DNA opens at in a browser.
+
+**DNA does not follow RV.** Work through these in order:
+
+1. In DNA, check that **Follow In Review** is on.
+2. In RV, check the session and playlist named in the DNA menu. The playlist has to be in the session open in DNA.
+3. Check whether the version in review is pinned.
+4. Turn on **DNA > Debug mode** and change source in RV. RV shows the request it sent and what DNA answered, or says that it found no version ID for the source.
+
+**RV shows "DNA sign-in expired".** With Google sign-in, the sign-in expires after about an hour and RV does not renew it. Choose **DNA > Sign In...** again.
+
+**RV shows "DNA session not found".** The session was deleted in DNA. Choose **DNA > Choose session...** and pick another.
+
+**RV shows "DNA unreachable" or "DNA rejected the in-review update".** RV could not reach DNA, or DNA refused the request. Check the address with **DNA > Set DNA URL...**, then turn on **DNA > Debug mode** to see DNA's answer.
+
+## Known Limits
+
+- Signing in with Google from inside RV has not been tested yet, and Google may refuse to sign in from an embedded window.
+- RV stores the sign-in in its preferences as plain text. On shared workstations, ask people to choose **DNA > Sign Out** when they finish.
+- RV learns the playlist from Screening Room. Plain RV without Screening Room uses the playlist chosen at sign-in, or searches the session's playlists for the version.
+
+## Other Review Players
+
+RV is the first player built this way, not a special case. [Hiero](/integrations/hiero) uses the same request. See [Building your own](/integrations#building-your-own) for the request any player can send.
