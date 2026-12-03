@@ -1,6 +1,5 @@
-import {lazy, Suspense, type ReactNode} from 'react';
+import type {ReactNode} from 'react';
 import clsx from 'clsx';
-import BrowserOnly from '@docusaurus/BrowserOnly';
 import Link from '@docusaurus/Link';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import Heading from '@theme/Heading';
@@ -12,9 +11,8 @@ import showcase from '@site/src/components/HomepageShowcase/styles.module.css';
 import integrations from '@site/src/components/HomepageIntegrations/styles.module.css';
 import styles from './styles.module.css';
 
-// Split out so Radix only downloads for the homepage once this section
-// renders.
-const PlayerSyncPicture = lazy(() => import('./PlayerSyncPicture'));
+/** A screen recording of RV driving DNA, under static/. */
+const SYNC_VIDEO = 'video/rv-sync.mp4';
 
 type Player = {
   name: string;
@@ -75,27 +73,22 @@ function PlayerLogo({name, href, logo, planned = false}: Player) {
 }
 
 /**
- * A review player driving DNA's in-review version over HTTP: the player
- * steps through its sources, each change sends DNA a request, and DNA's
- * sidebar follows. Fades into the page from left to right like
- * HomepageShowcase, and follows the docs' light/dark mode.
+ * A review player driving DNA's in-review version over HTTP, shown with a
+ * screen recording of RV over DNA: stepping through RV's sources moves the
+ * version in review in DNA's sidebar. Laid out like the animation it
+ * replaced and like HomepageShowcase: the recording is scaled to the row's
+ * full width and fades into the page to the right and at the bottom, under
+ * the copy.
  */
 export default function HomepagePlayerSync(): ReactNode {
+  const videoSrc = useBaseUrl(SYNC_VIDEO);
   return (
     <section className={showcase.showcase}>
       <div className="container">
         <SectionLabel>Review player integration</SectionLabel>
         <div className={showcase.row}>
           <div className={showcase.stage} aria-hidden="true">
-            <div className={showcase.frame}>
-              <BrowserOnly>
-                {() => (
-                  <Suspense fallback={null}>
-                    <PlayerSyncPicture />
-                  </Suspense>
-                )}
-              </BrowserOnly>
-            </div>
+            <video className={styles.video} src={videoSrc} autoPlay loop muted playsInline />
             <div className={styles.fadeRight} />
             <div className={showcase.fadeBottom} />
           </div>
