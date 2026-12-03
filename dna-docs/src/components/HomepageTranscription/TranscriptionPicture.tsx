@@ -125,7 +125,7 @@ export default function TranscriptionPicture() {
               <div className={uiStyles.handle} />
             </div>
 
-            <TranscriptFeed targetName={TARGET} shown active={visible} resetKey={0} loop allTabs />
+            <TranscriptFeed targetName={TARGET} shown active={visible} resetKey={0} loop allTabs statusDot={false} />
           </div>
         </div>
       </Theme>
