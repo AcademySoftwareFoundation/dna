@@ -111,7 +111,7 @@ h3 {
  */
 .navbar {
   background-color: transparent;
-  border-bottom: 1px solid var(--dna-hairline);
+  border-bottom: 2px solid var(--dna-hairline);
 }
 
 .navbar::before {

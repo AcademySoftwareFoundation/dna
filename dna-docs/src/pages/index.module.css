@@ -3,29 +3,11 @@
  * and scoped locally.
  */
 
-/* Navy-to-black fade with a faint indigo glow, as on the app's login screen. */
 .heroBanner {
   padding: 6rem 0 4rem;
   text-align: center;
   position: relative;
   overflow: hidden;
-  background:
-    radial-gradient(
-      ellipse 60% 50% at 50% 0%,
-      color-mix(in srgb, var(--dna-accent) 12%, transparent),
-      transparent 70%
-    ),
-    linear-gradient(180deg, #f3f4fb 0%, var(--ifm-background-color) 100%);
-}
-
-[data-theme='dark'] .heroBanner {
-  background:
-    radial-gradient(
-      ellipse 60% 50% at 50% 0%,
-      color-mix(in srgb, var(--dna-accent) 14%, transparent),
-      transparent 70%
-    ),
-    linear-gradient(180deg, #11141f 0%, var(--ifm-background-color) 100%);
 }
 
 .logo {

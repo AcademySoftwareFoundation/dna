@@ -9,10 +9,13 @@ import SectionLabel from '@site/src/components/SectionLabel';
 import showcase from '@site/src/components/HomepageShowcase/styles.module.css';
 // The logo row, shared with the production tracking section.
 import integrations from '@site/src/components/HomepageIntegrations/styles.module.css';
+// Shows the recording that matches the light/dark theme.
+import themed from '@site/src/components/VideoFigure/styles.module.css';
 import styles from './styles.module.css';
 
-/** A screen recording of RV driving DNA, under static/. */
+/** Screen recordings of RV driving DNA, under static/: one per theme. */
 const SYNC_VIDEO = 'video/rv-sync.mp4';
+const SYNC_VIDEO_LIGHT = 'video/rv-sync-light-mode.mp4';
 
 type Player = {
   name: string;
@@ -78,17 +81,34 @@ function PlayerLogo({name, href, logo, planned = false}: Player) {
  * version in review in DNA's sidebar. Laid out like the animation it
  * replaced and like HomepageShowcase: the recording is scaled to the row's
  * full width and fades into the page to the right and at the bottom, under
- * the copy.
+ * the copy. There is a take for each of the docs' light and dark modes.
  */
 export default function HomepagePlayerSync(): ReactNode {
   const videoSrc = useBaseUrl(SYNC_VIDEO);
+  const videoSrcLight = useBaseUrl(SYNC_VIDEO_LIGHT);
   return (
     <section className={showcase.showcase}>
       <div className="container">
         <SectionLabel>Review player integration</SectionLabel>
         <div className={showcase.row}>
           <div className={showcase.stage} aria-hidden="true">
-            <video className={styles.video} src={videoSrc} autoPlay loop muted playsInline />
+            {/* Both takes are rendered; the stylesheet shows the theme's one. */}
+            <video
+              className={clsx(styles.video, themed.darkOnly)}
+              src={videoSrc}
+              autoPlay
+              loop
+              muted
+              playsInline
+            />
+            <video
+              className={clsx(styles.video, themed.lightOnly)}
+              src={videoSrcLight}
+              autoPlay
+              loop
+              muted
+              playsInline
+            />
             <div className={styles.fadeRight} />
             <div className={showcase.fadeBottom} />
           </div>
