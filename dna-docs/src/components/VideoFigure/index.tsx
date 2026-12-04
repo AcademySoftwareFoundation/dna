@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 // The same margins, border and caption as a screenshot.
 import figure from '@site/src/components/Figure/styles.module.css';
+import AutoplayVideo from './AutoplayVideo';
 import styles from './styles.module.css';
 
 type VideoFigureProps = {
@@ -23,15 +24,11 @@ export default function VideoFigure({src, srcLight, label, caption}: VideoFigure
   const dark = useBaseUrl(src);
   const light = useBaseUrl(srcLight ?? src);
   const video = (url: string, themed?: string) => (
-    <video
+    <AutoplayVideo
       src={url}
       className={clsx(figure.image, figure.bordered, themed)}
       style={{borderRadius: 8}}
       aria-label={label}
-      autoPlay
-      loop
-      muted
-      playsInline
       controls
     />
   );
