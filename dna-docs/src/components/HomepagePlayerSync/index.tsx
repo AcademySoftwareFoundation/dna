@@ -11,6 +11,7 @@ import showcase from '@site/src/components/HomepageShowcase/styles.module.css';
 import integrations from '@site/src/components/HomepageIntegrations/styles.module.css';
 // Shows the recording that matches the light/dark theme.
 import themed from '@site/src/components/VideoFigure/styles.module.css';
+import AutoplayVideo from '@site/src/components/VideoFigure/AutoplayVideo';
 import styles from './styles.module.css';
 
 /** Screen recordings of RV driving DNA, under static/: one per theme. */
@@ -93,22 +94,8 @@ export default function HomepagePlayerSync(): ReactNode {
         <div className={showcase.row}>
           <div className={showcase.stage} aria-hidden="true">
             {/* Both takes are rendered; the stylesheet shows the theme's one. */}
-            <video
-              className={clsx(styles.video, themed.darkOnly)}
-              src={videoSrc}
-              autoPlay
-              loop
-              muted
-              playsInline
-            />
-            <video
-              className={clsx(styles.video, themed.lightOnly)}
-              src={videoSrcLight}
-              autoPlay
-              loop
-              muted
-              playsInline
-            />
+            <AutoplayVideo className={clsx(styles.video, themed.darkOnly)} src={videoSrc} />
+            <AutoplayVideo className={clsx(styles.video, themed.lightOnly)} src={videoSrcLight} />
             <div className={styles.fadeRight} />
             <div className={showcase.fadeBottom} />
           </div>

@@ -245,8 +245,9 @@ const config: Config = {
     image: 'img/dna-social-card.png',
     // Dark-first like the DNA app; the navbar toggle still switches to light.
     colorMode: {
-      defaultMode: 'dark',
-      respectPrefersColorScheme: false,
+      // Follow the visitor's system setting; light only if it gives none.
+      defaultMode: 'light',
+      respectPrefersColorScheme: true,
     },
     navbar: {
       logo: {
