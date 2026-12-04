@@ -3,8 +3,8 @@ import clsx from 'clsx';
 import logoSvg from './logoSvg';
 import styles from './styles.module.css';
 
-// The logo builds itself once on load. The animation is pure CSS, so it
-// starts from the server-rendered HTML without waiting for React.
+// The full DNA logo, themed for light and dark. Its build-up animation is
+// switched off in the stylesheet, so despite the name it is drawn static.
 export default function AnimatedLogo({className}: {className?: string}): ReactNode {
   return (
     <span

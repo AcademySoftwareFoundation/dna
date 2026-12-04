@@ -359,3 +359,17 @@
     animation: none;
   }
 }
+
+/* The homepage's screen recording: scaled to the stage's full width from its
+   top-left corner, as the animation's canvas was. DNA's sidebar sits in the
+   clear left third and RV fades out under the copy. The stage crops what
+   runs past the row, and the fades cover the cut. */
+.video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}

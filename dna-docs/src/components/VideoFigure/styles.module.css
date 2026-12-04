@@ -1,0 +1,7 @@
+/* A recording with a light-mode take renders both and shows the one that
+   matches the theme, as Docusaurus's ThemedImage does, so the right one is
+   on screen from the first paint. */
+[data-theme='dark'] .lightOnly,
+[data-theme='light'] .darkOnly {
+  display: none;
+}

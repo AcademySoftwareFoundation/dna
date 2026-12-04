@@ -1,6 +1,5 @@
-import {lazy, Suspense, type ReactNode} from 'react';
+import type {ReactNode} from 'react';
 import clsx from 'clsx';
-import BrowserOnly from '@docusaurus/BrowserOnly';
 import Link from '@docusaurus/Link';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import Heading from '@theme/Heading';
@@ -10,11 +9,14 @@ import SectionLabel from '@site/src/components/SectionLabel';
 import showcase from '@site/src/components/HomepageShowcase/styles.module.css';
 // The logo row, shared with the production tracking section.
 import integrations from '@site/src/components/HomepageIntegrations/styles.module.css';
+// Shows the recording that matches the light/dark theme.
+import themed from '@site/src/components/VideoFigure/styles.module.css';
+import AutoplayVideo from '@site/src/components/VideoFigure/AutoplayVideo';
 import styles from './styles.module.css';
 
-// Split out so Radix only downloads for the homepage once this section
-// renders.
-const PlayerSyncPicture = lazy(() => import('./PlayerSyncPicture'));
+/** Screen recordings of RV driving DNA, under static/: one per theme. */
+const SYNC_VIDEO = 'video/rv-sync.mp4';
+const SYNC_VIDEO_LIGHT = 'video/rv-sync-light-mode.mp4';
 
 type Player = {
   name: string;
@@ -75,27 +77,25 @@ function PlayerLogo({name, href, logo, planned = false}: Player) {
 }
 
 /**
- * A review player driving DNA's in-review version over HTTP: the player
- * steps through its sources, each change sends DNA a request, and DNA's
- * sidebar follows. Fades into the page from left to right like
- * HomepageShowcase, and follows the docs' light/dark mode.
+ * A review player driving DNA's in-review version over HTTP, shown with a
+ * screen recording of RV over DNA: stepping through RV's sources moves the
+ * version in review in DNA's sidebar. Laid out like the animation it
+ * replaced and like HomepageShowcase: the recording is scaled to the row's
+ * full width and fades into the page to the right and at the bottom, under
+ * the copy. There is a take for each of the docs' light and dark modes.
  */
 export default function HomepagePlayerSync(): ReactNode {
+  const videoSrc = useBaseUrl(SYNC_VIDEO);
+  const videoSrcLight = useBaseUrl(SYNC_VIDEO_LIGHT);
   return (
     <section className={showcase.showcase}>
       <div className="container">
         <SectionLabel>Review player integration</SectionLabel>
         <div className={showcase.row}>
           <div className={showcase.stage} aria-hidden="true">
-            <div className={showcase.frame}>
-              <BrowserOnly>
-                {() => (
-                  <Suspense fallback={null}>
-                    <PlayerSyncPicture />
-                  </Suspense>
-                )}
-              </BrowserOnly>
-            </div>
+            {/* Both takes are rendered; the stylesheet shows the theme's one. */}
+            <AutoplayVideo className={clsx(styles.video, themed.darkOnly)} src={videoSrc} />
+            <AutoplayVideo className={clsx(styles.video, themed.lightOnly)} src={videoSrcLight} />
             <div className={styles.fadeRight} />
             <div className={showcase.fadeBottom} />
           </div>
