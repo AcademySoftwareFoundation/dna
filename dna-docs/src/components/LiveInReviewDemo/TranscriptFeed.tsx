@@ -51,6 +51,7 @@ export function TranscriptFeed({
   resetKey,
   loop = false,
   allTabs = false,
+  statusDot = true,
 }: {
   /** The in-review version's name, or null for none. */
   targetName: string | null;
@@ -63,6 +64,8 @@ export function TranscriptFeed({
   loop?: boolean;
   /** Show the app's full tab strip (AI Assistant beside Transcript). */
   allTabs?: boolean;
+  /** Show the connection dot beside the status text. */
+  statusDot?: boolean;
 }) {
   // What the feed is currently streaming to, and where it is in the text.
   const [streamingTo, setStreamingTo] = useState<string | null>(null);
@@ -178,7 +181,7 @@ export function TranscriptFeed({
 
       <div className={styles.panel} aria-live="off">
         <div className={styles.statusBar}>
-          <span className={styles.statusDot} />
+          {statusDot && <span className={styles.statusDot} />}
           {live
             ? `Live • ${shownSegments.length} segment${shownSegments.length === 1 ? '' : 's'}`
             : 'Connected - waiting for transcript'}

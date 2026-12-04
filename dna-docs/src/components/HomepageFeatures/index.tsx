@@ -36,7 +36,7 @@ const FeatureList: FeatureItem[] = [
     to: '/about',
     description: (
       <>
-        Open source and always evolving — Backed by big names such as Sony Pictures Imageworks, Industrial light & Magic, and Autodesk, DNA keeps growing with new features and flexibility.
+        Open source and always evolving — DNA is built in the open as an Academy Software Foundation project, free for any studio to use, adapt and contribute to.
       </>
     ),
   },
