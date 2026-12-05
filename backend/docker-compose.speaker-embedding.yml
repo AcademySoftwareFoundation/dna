@@ -1,0 +1,24 @@
+# Voice embedding service for in-room speaker detection. Use together with
+# docker-compose.whisperlive.yml, which builds the image:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.whisperlive.yml \
+#     -f docker-compose.speaker-embedding.yml up
+#
+# DNA decides who is speaking itself; this service turns a segment's audio
+# into the vector it compares. It runs from the WhisperLive image, which
+# already has torch and pyannote.audio. Only the backend talks to it, over the
+# compose network (SPEAKER_EMBEDDING_URL=http://speaker-embedding:9100), so no
+# port is published. Audio is embedded in memory and never stored.
+#
+# ./bootstrap.sh includes this file when in-room transcription uses the
+# bundled WhisperLive and speaker detection is on. Without it, DNA falls back
+# to WhisperLive's own, less accurate, speaker labels.
+services:
+  speaker-embedding:
+    image: ${WHISPERLIVE_IMAGE:-dna-whisperlive:local}
+    container_name: dna-speaker-embedding
+    command: ["python", "speaker_embed_server.py", "--port", "9100"]
+    depends_on:
+      - whisperlive
+    # Exits at once on an image built without pyannote.audio; do not loop.
+    restart: on-failure:3

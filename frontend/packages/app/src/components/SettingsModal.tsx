@@ -18,6 +18,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRecordHotkeys } from 'react-hotkeys-hook';
 import type {
   AvailableModelsResponse,
+  MeetingMode,
   ProjectGlossary,
   TranscriptionLanguagesResponse,
   UserSettings,
@@ -26,10 +27,13 @@ import type {
 import {
   AUTO_DETECT_LANGUAGE,
   DEFAULT_TRANSCRIPTION_LANGUAGE,
+  MEETING_MODE_LABELS,
+  resolveMeetingMode,
 } from '@dna/core';
 import type { HotkeyAction } from '../hotkeys/hotkeysConfig';
 import { apiHandler } from '../api';
 import { NoteQCTab } from './NoteQCTab';
+import { useTranscriptionCapabilities } from '../hooks';
 import { useHotkeyConfig } from '../hotkeys';
 import { useThemeMode, useFeatureFlags } from '../contexts';
 import { ACCENTS, ACCENT_NAMES } from '../styles';
@@ -711,15 +715,20 @@ function KeybindingsTab({
 interface TranscriptionTabProps {
   isLoading: boolean;
   language: string;
+  /** Saved meeting mode; '' follows the deployment default. */
+  meetingMode: MeetingMode | '';
   isPending: boolean;
   onLanguageChange: (value: string) => void;
+  onMeetingModeChange: (value: MeetingMode | '') => void;
 }
 
 function TranscriptionTab({
   isLoading,
   language,
+  meetingMode,
   isPending,
   onLanguageChange,
+  onMeetingModeChange,
 }: TranscriptionTabProps) {
   const { transcriptionEnabled, setTranscriptionEnabled, transcriptionLocked, transcriptionLockReason } =
     useFeatureFlags();
@@ -734,6 +743,12 @@ function TranscriptionTab({
       staleTime: Infinity,
     });
   const languages = languageOptions?.languages ?? [];
+
+  // The control only appears on deployments that offer In-Room; everywhere
+  // else there is nothing to choose and this tab looks as it always has.
+  // Until the user picks a mode the deployment default is shown selected.
+  const { data: capabilities } = useTranscriptionCapabilities();
+  const resolvedMode = resolveMeetingMode(meetingMode, capabilities);
 
   if (isLoading) {
     return (
@@ -765,6 +780,38 @@ function TranscriptionTab({
           }
         />
       </FeatureEnableRow>
+
+      {resolvedMode.inRoomAvailable && (
+        <AppearanceRow style={{ gap: 24 }}>
+          <KeybindingLabel>
+            <KeybindingName>Meeting mode</KeybindingName>
+            <KeybindingDesc>
+              Video Conference sends a bot to your call. In-Room records a
+              microphone when everyone is in the same room.
+            </KeybindingDesc>
+          </KeybindingLabel>
+          <Select.Root
+            value={resolvedMode.mode}
+            onValueChange={(v) => onMeetingModeChange(v as MeetingMode)}
+            disabled={isPending || !transcriptionEnabled}
+          >
+            {/* Fixed width so the description doesn't reflow as the selected
+                label changes length. */}
+            <Select.Trigger
+              aria-label="Meeting mode"
+              style={{ width: 170, flexShrink: 0 }}
+            />
+            <Select.Content>
+              <Select.Item value="video_conference">
+                {MEETING_MODE_LABELS.video_conference}
+              </Select.Item>
+              <Select.Item value="in_room">
+                {MEETING_MODE_LABELS.in_room}
+              </Select.Item>
+            </Select.Content>
+          </Select.Root>
+        </AppearanceRow>
+      )}
 
       {/* Handed to the transcriber when a session starts, so a change applies
           to the next Start, not a live session. */}
@@ -1230,6 +1277,7 @@ export function SettingsModal({
   const [transcriptionLanguage, setTranscriptionLanguage] = useState(
     DEFAULT_TRANSCRIPTION_LANGUAGE
   );
+  const [meetingMode, setMeetingMode] = useState<MeetingMode | ''>('');
   const [isDirty, setIsDirty] = useState(false);
 
   const { getAllActions, getKeysForAction, setKeysForAction, resetToDefaults } =
@@ -1281,6 +1329,7 @@ export function SettingsModal({
       setTranscriptionLanguage(
         settings.transcription_language ?? DEFAULT_TRANSCRIPTION_LANGUAGE
       );
+      setMeetingMode(settings.meeting_mode ?? '');
       setIsDirty(false);
     } else if (settings === null) {
       setNotePrompt('');
@@ -1290,6 +1339,7 @@ export function SettingsModal({
       setSyncProdtrackTabOnVersionChange(true);
       setProdtrackPageType('version');
       setTranscriptionLanguage(DEFAULT_TRANSCRIPTION_LANGUAGE);
+      setMeetingMode('');
       setIsDirty(false);
     }
   }, [settings]);
@@ -1338,6 +1388,11 @@ export function SettingsModal({
     setIsDirty(true);
   }, []);
 
+  const handleMeetingModeChange = useCallback((value: MeetingMode | '') => {
+    setMeetingMode(value);
+    setIsDirty(true);
+  }, []);
+
   const handleSettingsReset = useCallback(() => {
       setNotePrompt(settings?.default_note_prompt ?? '');
       setPreferredModel('');
@@ -1346,6 +1401,7 @@ export function SettingsModal({
       setSyncProdtrackTabOnVersionChange(true);
       setProdtrackPageType('version');
       setTranscriptionLanguage(DEFAULT_TRANSCRIPTION_LANGUAGE);
+      setMeetingMode('');
       // Appearance and feature toggles live in localStorage, not user settings,
       // so they apply immediately. Setters no-op for env-locked flags.
       setMode('dark');
@@ -1376,6 +1432,7 @@ export function SettingsModal({
       sync_prodtrack_tab_on_version_change: syncProdtrackTabOnVersionChange,
       prodtrack_page_type: prodtrackPageType,
       transcription_language: transcriptionLanguage,
+      meeting_mode: meetingMode,
     });
   }, [
     mutation,
@@ -1387,6 +1444,7 @@ export function SettingsModal({
     syncProdtrackTabOnVersionChange,
     prodtrackPageType,
     transcriptionLanguage,
+    meetingMode,
   ]);
 
   const handleOpenChange = useCallback(
@@ -1458,8 +1516,10 @@ export function SettingsModal({
               <TranscriptionTab
                 isLoading={isLoading}
                 language={transcriptionLanguage}
+                meetingMode={meetingMode}
                 isPending={mutation.isPending}
                 onLanguageChange={handleTranscriptionLanguageChange}
+                onMeetingModeChange={handleMeetingModeChange}
               />
             </TabsContentWrapper>
           </Tabs.Content>

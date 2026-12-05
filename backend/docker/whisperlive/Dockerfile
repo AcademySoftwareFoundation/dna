@@ -26,6 +26,28 @@ RUN git clone --depth 1 --branch "${WHISPERLIVE_REF}" https://github.com/collabo
     && pip install --no-cache-dir -r /tmp/whisperlive/requirements/server.txt \
     && rm -rf /tmp/whisperlive
 
-EXPOSE 9090
+# Speaker detection for in-room transcription ("Speaker 1", "Speaker 2").
+# WhisperLive's diarizer needs pyannote.audio, which its server requirements
+# leave out. torch is pinned to the CPU build installed above so pip does not
+# swap in a CUDA build. The voice model is fetched here rather than on the
+# first recording; it is a public model and needs no Hugging Face account.
+# Build with --build-arg WHISPERLIVE_SPEAKER_DETECTION=false for a smaller
+# image; DNA then labels every in-room segment "Speaker".
+ARG WHISPERLIVE_SPEAKER_DETECTION=true
+ARG WHISPERLIVE_SPEAKER_MODEL=pyannote/wespeaker-voxceleb-resnet34-LM
+RUN if [ "${WHISPERLIVE_SPEAKER_DETECTION}" = "true" ]; then \
+        pip freeze | grep -E "^torch==" > /tmp/torch-constraint.txt \
+        && pip install --no-cache-dir -c /tmp/torch-constraint.txt \
+            --extra-index-url https://download.pytorch.org/whl/cpu \
+            pyannote.audio \
+        && rm /tmp/torch-constraint.txt \
+        && python -c "from pyannote.audio import Model; Model.from_pretrained('${WHISPERLIVE_SPEAKER_MODEL}')"; \
+    fi
+
+# Voice embedding service used by DNA's own speaker detection (see
+# speaker_embed_server.py). Started as a second container from this image.
+COPY speaker_embed_server.py /app/speaker_embed_server.py
+
+EXPOSE 9090 9100
 
 CMD ["python", "run_server.py", "--port", "9090", "--backend", "faster_whisper"]

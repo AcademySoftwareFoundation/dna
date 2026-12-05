@@ -41,6 +41,28 @@ services:
       # for the ShotGrid site-setup checklist the custom entity depends on.
       - DNA_ENABLE_TRANSCRIPT_PUBLISH=false
       - SHOTGRID_TRANSCRIPT_ENTITY=CustomEntity01
+      # In-room transcription (opt-in): DNA records a microphone in the web app
+      # and the backend transcribes it with WhisperLive. Runs alongside the
+      # video-conference route; users pick a mode under Settings → Transcription.
+      # ./bootstrap.sh prompts for these. WHISPERLIVE_URL is the server as the
+      # backend reaches it; ws://whisperlive:9090 is the bundled container
+      # (docker-compose.whisperlive.yml). DNA_DEFAULT_MEETING_MODE is
+      # video_conference or in_room, for users who have not chosen one.
+      - DNA_ENABLE_IN_ROOM_TRANSCRIPTION=false
+      - WHISPERLIVE_URL=ws://whisperlive:9090
+      # Whisper model WhisperLive loads for in-room audio (tiny, base, small,
+      # medium, large-v3, ...). Larger is more accurate and slower; small is a
+      # reasonable CPU default.
+      - WHISPERLIVE_MODEL=small
+      - DNA_DEFAULT_MEETING_MODE=video_conference
+      # Label in-room segments "Speaker 1", "Speaker 2", ... by comparing
+      # voices during the recording. Nothing about a voice is stored.
+      # ./bootstrap.sh starts the speaker-embedding service this uses
+      # (docker-compose.speaker-embedding.yml) alongside the bundled
+      # WhisperLive. With an external WhisperLive, point SPEAKER_EMBEDDING_URL
+      # at your own embedding service, or DNA falls back to WhisperLive's
+      # labels, which need pyannote.audio on that server.
+      - DNA_IN_ROOM_SPEAKER_DETECTION=true
       # Browser-extension transcription route (opt-in). Choosing option 2 under
       # "Transcription route" in ./bootstrap.sh enables it and appends a randomly
       # generated DNA_EXTENSION_KEY here. That key must match

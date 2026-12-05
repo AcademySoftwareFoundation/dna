@@ -18,6 +18,44 @@ For Zoom, paste the invite link (`zoom.us/j/…`) or the numeric meeting ID. If 
 
 Once connected, you can pause transcription at any time, during a break for example. The bot stays in the meeting, but nothing is saved until you resume. When the session wraps, click Stop Transcription to remove the bot from the call.
 
+## In-Room Transcription
+
+When everyone is in the same room there is no call for a bot to join. In-Room mode transcribes the review from a microphone connected to your computer instead. The audio is transcribed as it is spoken and then discarded: DNA never saves a recording, only the transcript.
+
+In-Room has to be turned on for your DNA deployment. If you don't see the Meeting mode setting described below, ask whoever runs DNA at your studio.
+
+### Switching to In-Room
+
+Open Settings, go to the Transcription tab, and set **Meeting mode** to **In-Room**. The choice is saved to your account, so you only do this once. Switch it back to **Video Conference** when you next need a bot to join a call.
+
+### Recording a review
+
+1. Open the Transcription menu in the sidebar.
+2. Pick the **Microphone**. A single microphone in the middle of the table works better than a laptop's built-in one.
+3. Set **People speaking** if you know how many people will talk. Leave it on **Not sure** otherwise.
+4. Click Start Transcription and allow microphone access if your browser asks. The first start after the transcription server restarts can take a minute or two.
+
+<LiveTranscriptionDemo mode="in_room" caption="Follow the steps to pick a microphone, say how many people are speaking, record, and then name the first speaker. No real microphone is used." />
+
+While recording, the menu shows a level meter and the elapsed time. If the meter isn't moving when someone talks, the wrong microphone is selected or it is muted; DNA also warns you after 30 seconds of silence. As with a call, lines are attached to whichever version is in review, you can pause during a break, and Stop Transcription ends the recording. The last thing said before you click Stop is kept.
+
+Keep the DNA tab open for the whole review. Reloading or closing it ends the recording, and so does switching to a different session.
+
+### Who said what
+
+DNA can't know people's names from a microphone, so it labels voices **Speaker 1**, **Speaker 2** and so on. A line still being spoken shows as **Speaker** until it is finished.
+
+- **Labels can change.** DNA keeps comparing voices as the review goes on and corrects earlier lines when it realises two were the same person, so a label may change a few seconds after it appears.
+- **Numbers can skip.** When two speakers turn out to be one, the extra number is retired. Seeing Speaker 1 and Speaker 3 with no Speaker 2 is normal.
+- **Setting People speaking helps.** With a number set, DNA never creates more speakers than that.
+- **Very short lines are the hardest.** A one-word reply may land on the wrong speaker, and two people talking over each other within one line get a single label.
+
+To put names on the voices, click Edit in the transcript panel, change **Speaker 1** to the person's name, and click Apply to all. Later lines from that voice get the name too. If one person has been split across two speakers, edit a line from the wrong one and use **Choose another speaker** to pick the right one, then Apply to all to merge them. See [Editing the Transcript](#editing-the-transcript) below.
+
+### If the connection drops
+
+If your computer briefly loses its connection to DNA, the menu shows **Reconnecting to DNA…** and the microphone keeps listening. Up to 30 seconds of speech is held and sent when the connection returns, and speakers keep their labels. After a minute without a connection the recording stops with a message, and you can click Start Transcription again once you are back online.
+
 ## Editing the Transcript
 
 Transcribers mishear things, so every saved line can be corrected. Click Edit next to the segment count in the transcript panel, or on a version's Transcript row in the publish dialog, then change the text or the speaker name of any segment. A change saves when you click away or press Enter, and Escape discards it. Edited segments are marked "(edited)", and the original is kept: hover the marker to see it, or click Revert in edit mode to restore it. After changing a speaker name, click Apply to all to rename every segment from that same speaker across the session, including segments that come in afterwards. Revert all undoes it. Corrections carry through to AI notes and published transcripts.

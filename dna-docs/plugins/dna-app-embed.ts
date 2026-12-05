@@ -13,7 +13,8 @@ import type {LoadContext, Plugin} from '@docusaurus/types';
  *   when imported from the app's components folder, so demos need no backend,
  *   auth provider, terminology provider or React Query (the first three would
  *   also pull in Vite-only `import.meta.env`). TranscriptionMenu alone also
- *   gets fake transcription hooks and sign-in, SessionTabs a pretend session,
+ *   gets fake transcription hooks and sign-in, InRoomTranscriptionPanel (which
+ *   TranscriptionMenu imports) fake microphone hooks, SessionTabs a pretend session,
  *   and AssistantNote fake hotkey labels; other components (NoteEditor) keep
  *   the real hooks module.
  * - SVGs under the app's source load as URLs, as they do in Vite, rather
@@ -49,6 +50,9 @@ export default function dnaAppEmbed(context: LoadContext): Plugin {
     [path.join(appComponents, 'TranscriptionMenu.tsx')]: {
       '../hooks': path.join(mocks, 'transcription.tsx'),
       '../contexts/AuthContext': path.join(mocks, 'authContext.ts'),
+    },
+    [path.join(appComponents, 'InRoomTranscriptionPanel.tsx')]: {
+      '../hooks': path.join(mocks, 'inRoom.ts'),
     },
     [path.join(appComponents, 'SessionTabs.tsx')]: {
       '../hooks': path.join(mocks, 'sessionTabs.tsx'),

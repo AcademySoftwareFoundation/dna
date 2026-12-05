@@ -1,4 +1,5 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import type { TranscriptionCapabilities } from './meetingMode';
 import {
   GetProjectsForUserParams,
   GetPlaylistsForProjectParams,
@@ -432,6 +433,11 @@ class ApiHandler {
   /** Languages the configured transcription provider supports, plus its default. */
   async getTranscriptionLanguages(): Promise<TranscriptionLanguagesResponse> {
     return this.get<TranscriptionLanguagesResponse>('/transcription/languages');
+  }
+
+  /** Meeting modes this deployment offers, plus the default for new users. */
+  async getTranscriptionCapabilities(): Promise<TranscriptionCapabilities> {
+    return this.get<TranscriptionCapabilities>('/transcription/capabilities');
   }
 
   async getUserSettings(params: GetUserSettingsParams): Promise<UserSettings> {

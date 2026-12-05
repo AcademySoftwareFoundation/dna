@@ -1,4 +1,6 @@
-# Optional WhisperLive service for the browser-extension transcription route.
+# Optional WhisperLive service for the browser-extension transcription route
+# and for in-room transcription (the DNA backend connects to it at
+# ws://whisperlive:9090).
 #
 # Included automatically by `make start-local-extension` (not the Vexa stack).
 #
@@ -21,7 +23,24 @@ services:
     build:
       context: ./docker/whisperlive
       dockerfile: Dockerfile
+      args:
+        # Adds pyannote.audio so in-room recordings can tell speakers apart.
+        WHISPERLIVE_SPEAKER_DETECTION: ${WHISPERLIVE_SPEAKER_DETECTION:-true}
     container_name: dna-whisperlive
+    # WhisperLive disconnects every client after --max_connection_time, which
+    # defaults to 5 minutes. A review runs far longer, so raise it (4 h here).
+    # DNA's in-room relay reconnects if the limit is still reached.
+    command:
+      - python
+      - run_server.py
+      - --port
+      - "9090"
+      - --backend
+      - faster_whisper
+      - --max_connection_time
+      - "${WHISPERLIVE_MAX_CONNECTION_TIME:-14400}"
+      - --max_clients
+      - "${WHISPERLIVE_MAX_CLIENTS:-4}"
     ports:
       - "9090:9090"
     volumes:

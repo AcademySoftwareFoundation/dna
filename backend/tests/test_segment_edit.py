@@ -647,6 +647,55 @@ class TestRenameSpeakerEndpoint:
             ("Speaker 1", "Cam T"),
         ]
 
+    def test_speakers_merged_into_the_renamed_one_follow_it(
+        self, auth_client, storage, publish
+    ):
+        merged = [
+            SpeakerRename(original="Speaker 4", name="Speaker 1"),
+            SpeakerRename(original="Speaker 3", name="Speaker 1"),
+            SpeakerRename(original="Speaker 2", name="Sonya"),
+        ]
+        storage.get_sessions_containing_playlist.return_value = [
+            self._session(speaker_renames=merged)
+        ]
+        storage.rename_speaker.return_value = 2
+
+        response = auth_client.post(
+            self.URL, json={"original": "Speaker 1", "name": "Cameron"}
+        )
+
+        rules = storage.update_session.call_args.args[1]["speaker_renames"]
+        assert [(r["original"], r["name"]) for r in rules] == [
+            ("Speaker 4", "Cameron"),
+            ("Speaker 3", "Cameron"),
+            ("Speaker 2", "Sonya"),
+            ("Speaker 1", "Cameron"),
+        ]
+        renamed = [c.kwargs["original"] for c in storage.rename_speaker.call_args_list]
+        assert renamed == ["Speaker 1", "Speaker 3", "Speaker 4"]
+        assert all(
+            c.kwargs["name"] == "Cameron" for c in storage.rename_speaker.call_args_list
+        )
+        assert response.json()["updated"] == 6
+        assert [c.args[1]["original"] for c in publish.call_args_list] == renamed
+
+    def test_removing_a_rule_leaves_merged_speakers_alone(
+        self, auth_client, storage, publish
+    ):
+        merged = SpeakerRename(original="Speaker 4", name="Speaker 1")
+        storage.get_sessions_containing_playlist.return_value = [
+            self._session(speaker_renames=[RULE, merged])
+        ]
+        storage.rename_speaker.return_value = 1
+
+        auth_client.post(self.URL, json={"original": "Speaker 1", "name": "Speaker 1"})
+
+        rules = storage.update_session.call_args.args[1]["speaker_renames"]
+        assert [(r["original"], r["name"]) for r in rules] == [
+            ("Speaker 4", "Speaker 1")
+        ]
+        assert storage.rename_speaker.call_count == 1
+
     def test_same_name_as_original_removes_the_rule(
         self, auth_client, storage, publish
     ):

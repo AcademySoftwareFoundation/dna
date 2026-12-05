@@ -1115,6 +1115,15 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "MeetingMode": {
+        "description": "How a review meeting is held, which decides where its audio comes from.\n\n``video_conference``: a call transcribed by a meeting bot or the browser\nextension. ``in_room``: everyone shares a room and DNA transcribes a\nmicrophone captured in the web app.",
+        "enum": [
+          "video_conference",
+          "in_room"
+        ],
+        "title": "MeetingMode",
+        "type": "string"
+      },
       "Note": {
         "description": "Note entity model.\n\nRepresents a note/comment attached to an entity.",
         "examples": [
@@ -2492,6 +2501,7 @@
             "in_review_playlist_id": "45",
             "in_review_version_id": "6990",
             "meeting_id": "abc-defg-hij",
+            "meeting_mode": "video_conference",
             "name": "Morning dailies",
             "platform": "google_meet",
             "playlist_ids": [
@@ -2575,6 +2585,17 @@
             ],
             "description": "Associated meeting ID",
             "title": "Meeting Id"
+          },
+          "meeting_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingMode"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Meeting mode recorded when transcription last started on this session, so a later change to a user's setting does not relabel it. Null until transcription has started."
           },
           "name": {
             "anyOf": [
@@ -3472,6 +3493,45 @@
         "title": "TranscriptSegment",
         "type": "object"
       },
+      "TranscriptionCapabilitiesResponse": {
+        "description": "Which meeting modes this deployment can transcribe.",
+        "examples": [
+          {
+            "default_meeting_mode": "video_conference",
+            "in_room_speaker_detection": true,
+            "meeting_modes": [
+              "video_conference",
+              "in_room"
+            ]
+          }
+        ],
+        "properties": {
+          "default_meeting_mode": {
+            "$ref": "#/components/schemas/MeetingMode",
+            "description": "Mode used for a user who has not chosen one in Settings (`DNA_DEFAULT_MEETING_MODE`). Always one of `meeting_modes`."
+          },
+          "in_room_speaker_detection": {
+            "default": false,
+            "description": "Whether in-room recordings label segments `Speaker 1`, `Speaker 2`, ... (`DNA_IN_ROOM_SPEAKER_DETECTION`). When false every in-room segment is `Speaker`, and a client need not ask how many people are speaking.",
+            "title": "In Room Speaker Detection",
+            "type": "boolean"
+          },
+          "meeting_modes": {
+            "description": "Meeting modes available on this deployment. `video_conference` is always present; `in_room` appears when `DNA_ENABLE_IN_ROOM_TRANSCRIPTION` is on.",
+            "items": {
+              "$ref": "#/components/schemas/MeetingMode"
+            },
+            "title": "Meeting Modes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "meeting_modes",
+          "default_meeting_mode"
+        ],
+        "title": "TranscriptionCapabilitiesResponse",
+        "type": "object"
+      },
       "TranscriptionLanguage": {
         "description": "A language the transcription provider can be asked to transcribe in.",
         "properties": {
@@ -3686,6 +3746,7 @@
             "_id": "67f0c35ae4b0a1b2c3d4e60f",
             "created_at": "2026-09-30T09:12:00Z",
             "default_note_prompt": "You are taking notes in a VFX dailies review...",
+            "meeting_mode": "",
             "note_prompt": "",
             "preferred_model": "gpt-4o-mini",
             "prodtrack_page_type": "version",
@@ -3710,6 +3771,11 @@
           "default_note_prompt": {
             "default": "",
             "title": "Default Note Prompt",
+            "type": "string"
+          },
+          "meeting_mode": {
+            "default": "",
+            "title": "Meeting Mode",
             "type": "string"
           },
           "note_prompt": {
@@ -3770,12 +3836,26 @@
         "description": "Model for updating user settings.",
         "examples": [
           {
+            "meeting_mode": "in_room",
             "preferred_model": "gpt-4o-mini",
             "regenerate_on_transcript_update": true,
             "transcription_language": "en"
           }
         ],
         "properties": {
+          "meeting_mode": {
+            "anyOf": [
+              {
+                "pattern": "^(video_conference|in_room)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How this user's reviews are held: 'video_conference' or 'in_room'; empty string means follow the deployment default (see `GET /transcription/capabilities`)",
+            "title": "Meeting Mode"
+          },
           "note_prompt": {
             "anyOf": [
               {
@@ -7683,6 +7763,43 @@
         ]
       }
     },
+    "/transcription/capabilities": {
+      "get": {
+        "description": "Meeting modes this deployment can transcribe and the mode used for users who have not chosen one. Clients read this at runtime to decide which transcription controls to offer.",
+        "operationId": "get_transcription_capabilities_endpoint_transcription_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranscriptionCapabilitiesResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get transcription capabilities",
+        "tags": [
+          "Transcription"
+        ]
+      }
+    },
     "/transcription/extension/health": {
       "get": {
         "description": "Handshake/availability probe for the DNA browser extension. Returns 404 when extension transcription is disabled.",
@@ -8051,7 +8168,7 @@
     },
     "/transcription/speaker-renames/{playlist_id}": {
       "post": {
-        "description": "Rename a speaker on every stored segment the transcriber attributed to `original`, across all playlists of the session(s) this playlist belongs to, and save the rename on those sessions so segments still to come are renamed as they arrive. Matching is on the transcriber's original attribution, not the displayed name. Segments whose speaker a user set by hand, or that a user reverted, are left alone. Send `name` equal to `original` to remove the rule and restore the attribution. Emits `speakers.renamed`.",
+        "description": "Rename a speaker on every stored segment the transcriber attributed to `original`, across all playlists of the session(s) this playlist belongs to, and save the rename on those sessions so segments still to come are renamed as they arrive. Matching is on the transcriber's original attribution, not the displayed name. Segments whose speaker a user set by hand, or that a user reverted, are left alone. Speakers already renamed to `original` (merged into it) follow it to the new name. Send `name` equal to `original` to remove the rule and restore the attribution. Emits `speakers.renamed`.",
         "operationId": "rename_speaker_transcription_speaker_renames__playlist_id__post",
         "parameters": [
           {
