@@ -20,8 +20,15 @@ import {TranscriptionMenu} from '@dna-app/components/TranscriptionMenu';
 import {VersionCard} from '@dna-app/components/VersionCard';
 import {demoVersion} from '../LiveLoginDemo/appMocks/entities';
 import {DEMO_PLAYLISTS, DEMO_PLAYLIST_ID, thumbnailFor} from '../LiveLoginDemo/appMocks/playlists';
-import {DEMO_SESSION_ID, TranscriptionDemoProvider, useTranscriptionDemo} from '../LiveLoginDemo/appMocks/transcription';
-import {TranscriptFeed} from '../LiveInReviewDemo/TranscriptFeed';
+import {
+  DEMO_DEFAULT_MIC,
+  DEMO_IN_ROOM_SESSION_ID,
+  DEMO_SESSION_ID,
+  TranscriptionDemoProvider,
+  useTranscriptionDemo,
+  type DemoMeetingMode,
+} from '../LiveLoginDemo/appMocks/transcription';
+import {TranscriptFeed, type RenameStage} from '../LiveInReviewDemo/TranscriptFeed';
 import {ARTIST} from '../LiveUiDemo/data';
 import {Guide, type GuideStep, type Side} from '../LiveUiDemo/Guide';
 import * as I from '../LiveUiDemo/icons';
@@ -41,6 +48,8 @@ type Overlay = 'none' | 'success' | 'fading';
  * reads as the demo resetting early if left up for long.
  */
 const SETTLE_MS = 400;
+/** In-room: longer, to see the new name on every line from that voice. */
+const RENAMED_SETTLE_MS = 1800;
 /** How long the checkmark shows before the demo resets underneath it. */
 const SUCCESS_MS = 1600;
 /** Fade from the checkmark back to a fresh demo; matches the login demo's styles.successOut. */
@@ -53,6 +62,14 @@ const FADE_MS = 400;
 const MEETING_URL = 'https://zoom.us/j/81234567890?pwd=dnaDemoPasscode1';
 /** The app's placeholder on the menu's URL field (TranscriptionMenu). */
 const URL_PLACEHOLDER = 'Paste meeting URL...';
+/**
+ * In-room: how long the menu, or one of its pickers' lists, takes to finish
+ * its opening animation. The guide waits this out, so its bubble appears
+ * once, in the right place, rather than following the animation.
+ */
+const OPEN_SETTLE_MS = 280;
+/** The people picker's starting value in the app's in-room panel. */
+const PEOPLE_UNSET = 'Not sure';
 
 /** The first few versions of the demos' current playlist; the first is in review. */
 const VERSIONS = DEMO_PLAYLISTS[0].versions.slice(0, 3).map(demoVersion);
@@ -86,6 +103,16 @@ interface Targets {
   urlInput: HTMLInputElement | null;
   start: HTMLButtonElement | null;
   stop: HTMLButtonElement | null;
+  /** In-room: the microphone and people pickers, and whichever list is open. */
+  micSelect: HTMLElement | null;
+  peopleSelect: HTMLElement | null;
+  selectList: Element | null;
+  /** In-room: a number of people has been picked. */
+  peopleChosen: boolean;
+  /** In-room: the transcript's Edit / Done toggle, first speaker field and Apply to all. */
+  editToggle: Element | null;
+  speakerField: Element | null;
+  applyAll: Element | null;
 }
 
 const NO_TARGETS: Targets = {
@@ -96,6 +123,13 @@ const NO_TARGETS: Targets = {
   urlInput: null,
   start: null,
   stop: null,
+  micSelect: null,
+  peopleSelect: null,
+  selectList: null,
+  peopleChosen: false,
+  editToggle: null,
+  speakerField: null,
+  applyAll: null,
 };
 
 const sameTargets = (a: Targets, b: Targets) =>
@@ -103,7 +137,8 @@ const sameTargets = (a: Targets, b: Targets) =>
 
 // The sidebar's foot with the app's real Transcription menu, beside the
 // Transcript panel. Browser-only: loaded by ./index.tsx inside <BrowserOnly>.
-export default function TranscriptionDemo() {
+export default function TranscriptionDemo({mode = 'video_conference'}: {mode?: DemoMeetingMode}) {
+  const sessionId = mode === 'in_room' ? DEMO_IN_ROOM_SESSION_ID : DEMO_SESSION_ID;
   const {colorMode} = useColorMode();
   const accent = useAccent();
   const theme = useMemo(() => getTheme(colorMode, accent), [colorMode, accent]);
@@ -122,9 +157,12 @@ export default function TranscriptionDemo() {
   // demo behind it, then fade it away.
   useEffect(() => {
     if (!finished || overlay !== 'none') return;
-    const timer = setTimeout(() => setOverlay('success'), SETTLE_MS);
+    const timer = setTimeout(
+      () => setOverlay('success'),
+      mode === 'in_room' ? RENAMED_SETTLE_MS : SETTLE_MS,
+    );
     return () => clearTimeout(timer);
-  }, [finished, overlay]);
+  }, [finished, overlay, mode]);
   useEffect(() => {
     if (overlay === 'none') return;
     const timer =
@@ -149,8 +187,9 @@ export default function TranscriptionDemo() {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider theme={theme}>
           <Theme appearance={colorMode} accentColor={ACCENTS[accent].radix} hasBackground={false}>
-            <TranscriptionDemoProvider key={run}>
+            <TranscriptionDemoProvider key={run} mode={mode} sessionId={sessionId}>
               <Session
+                sessionId={sessionId}
                 rootRef={rootRef}
                 active={overlay === 'none'}
                 onStep={setStep}
@@ -184,11 +223,13 @@ export default function TranscriptionDemo() {
  * session's status.
  */
 function Session({
+  sessionId,
   rootRef,
   active,
   onStep,
   onFinished,
 }: {
+  sessionId: string;
   rootRef: RefObject<HTMLDivElement | null>;
   /** Off while the checkmark shows. */
   active: boolean;
@@ -196,8 +237,19 @@ function Session({
   onFinished: () => void;
 }) {
   const siteBase = useBaseUrl('/');
-  const {status, paused, isDispatching, isStopping} = useTranscriptionDemo();
-  const live = status === 'transcribing';
+  const {status, paused, isDispatching, isStopping, mode, inRoomStatus, micId} =
+    useTranscriptionDemo();
+  const inRoom = mode === 'in_room';
+  const live = inRoom ? inRoomStatus === 'recording' : status === 'transcribing';
+
+  // In-room: recorded, stopped, and the first speaker named: done.
+  const [recordedOnce, setRecordedOnce] = useState(false);
+  useEffect(() => {
+    if (inRoom && live) setRecordedOnce(true);
+  }, [inRoom, live]);
+  const inRoomDone = inRoom && recordedOnce && inRoomStatus === 'idle';
+  // In-room: the speaker rename in the transcript panel, before or after Stop.
+  const [renameStage, setRenameStage] = useState<RenameStage>('idle');
 
   // Pause, then resume, before stopping: the guide asks for both.
   const [pausedOnce, setPausedOnce] = useState(false);
@@ -242,7 +294,20 @@ function Session({
           null,
         start: findButton(popover, 'Start Transcription'),
         stop: findButton(popover, 'Stop Transcription'),
+        micSelect: null,
+        peopleSelect: null,
+        selectList: document.querySelector('.rt-SelectContent'),
+        peopleChosen: false,
+        editToggle: rootRef.current?.querySelector('[data-demo-rename="toggle"]') ?? null,
+        speakerField: rootRef.current?.querySelector('[data-demo-rename="speaker"]') ?? null,
+        applyAll: rootRef.current?.querySelector('[data-demo-rename="apply"]') ?? null,
       };
+      next.micSelect =
+        popover?.querySelector<HTMLElement>('[aria-labelledby="in-room-mic-label"]') ?? null;
+      next.peopleSelect =
+        popover?.querySelector<HTMLElement>('[aria-labelledby="in-room-speakers-label"]') ?? null;
+      const people = next.peopleSelect?.textContent?.trim();
+      next.peopleChosen = !!people && people !== PEOPLE_UNSET;
       setTargets((prev) => (sameTargets(prev, next) ? prev : next));
     };
     const observer = new MutationObserver(find);
@@ -250,6 +315,7 @@ function Session({
       subtree: true,
       childList: true,
       attributes: true,
+      characterData: true,
       attributeFilter: ['data-state', 'disabled'],
     });
     find();
@@ -281,19 +347,111 @@ function Session({
     };
   }, [targets.urlInput]);
 
+  // In-room: finished once stopped and renamed. Stopped before anything
+  // was said, there is nothing to rename, so that finishes too.
+  const nothingToRename = inRoomDone && !targets.editToggle;
+  useEffect(() => {
+    if (!inRoomDone) return;
+    if (renameStage === 'done') {
+      onFinished();
+      return;
+    }
+    if (!nothingToRename) return;
+    const timer = setTimeout(onFinished, 800);
+    return () => clearTimeout(timer);
+  }, [inRoomDone, renameStage, nothingToRename, onFinished]);
+
+  // In-room: the menu and its pickers' lists scale and slide as they open,
+  // so anything measured inside them is off until they come to rest.
+  const [menuAtRest, setMenuAtRest] = useState(false);
+  useEffect(() => {
+    setMenuAtRest(false);
+    if (!targets.popover) return;
+    const timer = setTimeout(() => setMenuAtRest(true), OPEN_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [targets.popover]);
+  const [listAtRest, setListAtRest] = useState(false);
+  useEffect(() => {
+    setListAtRest(false);
+    if (!targets.selectList) return;
+    const timer = setTimeout(() => setListAtRest(true), OPEN_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [targets.selectList]);
+
   // The popover settles into place over a few frames after it opens or
   // changes, later still on a slow phone; re-place the bubble a few times.
   const [settle, setSettle] = useState(0);
   useEffect(() => {
     const timers = [60, 220, 500].map((ms) => setTimeout(() => setSettle((n) => n + 1), ms));
     return () => timers.forEach(clearTimeout);
-  }, [targets, status]);
+  }, [targets, status, inRoomStatus, renameStage]);
 
   const step = useMemo((): GuideStep | null => {
     const press = window.matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
     const t = targets;
     // Nothing to do while the bot joins or leaves.
     if (settle < 0 || isDispatching || isStopping || status === 'joining') return null;
+    if (inRoom) {
+      if (inRoomStatus === 'starting') return null;
+      if (live && t.menuOpen && t.stop) {
+        return {target: t.stop, title: `${press} Stop Transcription`, sides: ['below', 'above', 'right']};
+      }
+      // Name the first speaker, while live or once stopped. Nothing to
+      // point at until a line has finished, or while the name types itself.
+      if ((live || inRoomDone) && renameStage !== 'done' && t.editToggle) {
+        const beside: Side[] = ['left', 'below', 'above'];
+        if (renameStage === 'idle') {
+          return {target: t.editToggle, title: `${press} Edit to name the speakers`, sides: beside};
+        }
+        if (renameStage === 'editing') {
+          return t.speakerField
+            ? {target: t.speakerField, title: `${press} Speaker 1 to type their name`, sides: ['below', 'left', 'above']}
+            : null;
+        }
+        if (renameStage === 'typed') {
+          return t.applyAll ? {target: t.applyAll, title: `${press} Apply to all`, sides: beside} : null;
+        }
+        if (renameStage === 'applied') {
+          return {target: t.editToggle, title: `${press} Done`, sides: beside};
+        }
+        return null;
+      }
+      if (inRoomDone) return null;
+      if (live) {
+        return t.trigger
+          ? {target: t.trigger, title: `${press} Live to open the menu`, sides: ['right', 'above']}
+          : null;
+      }
+      if (!t.menuOpen) {
+        return t.trigger
+          ? {target: t.trigger, title: `${press} Transcription`, sides: ['right', 'above']}
+          : null;
+      }
+      if (!menuAtRest) return null;
+      const micChosen = micId !== DEMO_DEFAULT_MIC;
+      // A picker's list is open: point at the list itself.
+      if (t.selectList) {
+        if (!listAtRest) return null;
+        return {
+          target: t.selectList,
+          title: micChosen ? 'Pick how many people will talk' : 'Pick the table microphone',
+          sides: ['right', 'left', 'above', 'below'],
+        };
+      }
+      if (!micChosen && t.micSelect) {
+        return {target: t.micSelect, title: `${press} to choose a microphone`, sides: ['right', 'above', 'below']};
+      }
+      if (!t.peopleChosen && t.peopleSelect) {
+        return {
+          target: t.peopleSelect,
+          title: `${press} to say how many people are speaking`,
+          sides: ['right', 'above', 'below'],
+        };
+      }
+      return t.start
+        ? {target: t.start, title: `${press} Start Transcription`, sides: ['right', 'below', 'above']}
+        : null;
+    }
     // Something in the open menu. Beside it where there's room; on narrow
     // columns, right above or below the control itself (`narrow` says
     // which, so the bubble covers the part of the menu that matters least).
@@ -339,7 +497,24 @@ function Session({
     }
     if (t.urlInput && !urlFilled) return inMenu(t.urlInput, `${press} to paste a Zoom invite link`, ['above', 'below']);
     return t.start ? inMenu(t.start, `${press} Start Transcription`, ['below', 'above']) : null;
-  }, [targets, settle, status, live, paused, pausedOnce, isDispatching, isStopping, urlFilled]);
+  }, [
+    targets,
+    settle,
+    status,
+    live,
+    paused,
+    pausedOnce,
+    isDispatching,
+    isStopping,
+    urlFilled,
+    inRoom,
+    inRoomStatus,
+    inRoomDone,
+    renameStage,
+    micId,
+    menuAtRest,
+    listAtRest,
+  ]);
   useEffect(() => onStep(step), [step, onStep]);
 
   return (
@@ -360,7 +535,7 @@ function Session({
         </div>
         <div className={uiStyles.footer}>
           <div ref={menuRef}>
-            <TranscriptionMenu sessionId={DEMO_SESSION_ID} playlistId={DEMO_PLAYLIST_ID} />
+            <TranscriptionMenu sessionId={sessionId} playlistId={DEMO_PLAYLIST_ID} />
           </div>
           <button type="button" className={styles.settings} tabIndex={-1}>
             <I.Settings size={16} />
@@ -372,10 +547,13 @@ function Session({
       {/* ---------- The Transcript panel ---------- */}
       <div className={styles.content}>
         <TranscriptFeed
-          targetName={live || status === 'stopped' ? IN_REVIEW.name : null}
+          targetName={live || status === 'stopped' || inRoomDone ? IN_REVIEW.name : null}
           shown
           active={visible && active && live && !paused}
           resetKey={0}
+          anonymous={inRoom}
+          ended={inRoomDone}
+          onRenameStage={inRoom ? setRenameStage : undefined}
         />
       </div>
     </div>
