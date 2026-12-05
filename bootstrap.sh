@@ -888,13 +888,39 @@ configure_in_room_transcription() {
         2|[iI]n*) mode="in_room" ;;
     esac
 
+    local speakers_current speakers_prompt="Y/n" speakers_answer speakers="true"
+    speakers_current="$(read_compose_value DNA_IN_ROOM_SPEAKER_DETECTION "$compose")"
+    [[ "$speakers_current" == "false" ]] && speakers_prompt="y/N"
+    echo ""
+    echo "  Speaker detection labels each segment \"Speaker 1\", \"Speaker 2\", ..."
+    echo "  by comparing voices while the recording runs. Nothing about a voice"
+    echo "  is saved, and nobody is identified by name."
+    read -r -p "  Tell speakers apart? (${speakers_prompt}): " speakers_answer || speakers_answer=""
+    if [[ -z "$speakers_answer" ]]; then
+        [[ "$speakers_current" == "false" ]] && speakers="false"
+    else
+        case "$speakers_answer" in
+            y|Y|[yY][eE][sS]) ;;
+            *) speakers="false" ;;
+        esac
+    fi
+
     ensure_env_var "DNA_ENABLE_IN_ROOM_TRANSCRIPTION" "true" "$compose"
     ensure_env_var "WHISPERLIVE_URL" "$wl_url" "$compose"
     ensure_env_var "DNA_DEFAULT_MEETING_MODE" "$mode" "$compose"
+    ensure_env_var "DNA_IN_ROOM_SPEAKER_DETECTION" "$speakers" "$compose"
     ok "In-room transcription enabled in backend/docker-compose.local.yml"
     ok "WhisperLive URL set to ${wl_url}; default meeting mode ${mode}"
+    if [[ "$speakers" == "true" ]]; then
+        ok "Speaker detection on"
+    else
+        ok "Speaker detection off; in-room segments are labelled \"Speaker\""
+    fi
     if [[ "${wl_url%/}" != "$WHISPERLIVE_LOCAL_URL" ]]; then
         info "Using an external WhisperLive server; the local container will not be started."
+        if [[ "$speakers" == "true" ]]; then
+            info "Speaker detection needs pyannote.audio installed on that server."
+        fi
     fi
 }
 

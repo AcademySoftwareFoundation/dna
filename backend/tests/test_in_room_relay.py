@@ -8,19 +8,22 @@ import pytest
 
 from dna.in_room import relay as relay_module
 from dna.in_room.relay import InRoomRelay, InRoomRelayError, WhisperLiveConfig
-from dna.in_room.segments import IN_ROOM_SPEAKER, SegmentMapper
+from dna.in_room.segments import IN_ROOM_SPEAKER, SegmentMapper, SpeakerLabeler
 
 STARTED = datetime(2026, 12, 5, 17, 0, 0, tzinfo=timezone.utc)
 
 
-def _seg(start, end, text, completed=False):
+def _seg(start, end, text, completed=False, speaker=None):
     # WhisperLive formats times as strings with three decimals.
-    return {
+    seg = {
         "start": f"{start:.3f}",
         "end": f"{end:.3f}",
         "text": text,
         "completed": completed,
     }
+    if speaker is not None:
+        seg["speaker"] = speaker
+    return seg
 
 
 class TestSegmentMapper:
@@ -102,6 +105,80 @@ class TestSegmentMapper:
         assert confirmed[0]["language"] == "fr"
 
 
+class TestSpeakerLabels:
+    def test_voices_are_numbered_in_order_of_first_appearance(self):
+        mapper = SegmentMapper("u1", STARTED, SpeakerLabeler())
+        confirmed, _ = mapper.map(
+            [
+                _seg(0, 2, "Lighting works.", completed=True, speaker="SPEAKER_01"),
+                _seg(2, 4, "Rim is hot.", completed=True, speaker="SPEAKER_00"),
+                _seg(4, 6, "Half a stop.", completed=True, speaker="SPEAKER_01"),
+            ]
+        )
+        assert [s["speaker"] for s in confirmed] == [
+            "Speaker 1",
+            "Speaker 2",
+            "Speaker 1",
+        ]
+
+    def test_without_detection_everything_is_the_generic_speaker(self):
+        mapper = SegmentMapper("u1", STARTED)
+        confirmed, _ = mapper.map(
+            [_seg(0, 2, "Hello.", completed=True, speaker="SPEAKER_00")]
+        )
+        assert confirmed[0]["speaker"] == IN_ROOM_SPEAKER
+
+    def test_unlabelled_segment_takes_the_previous_speaker(self):
+        mapper = SegmentMapper("u1", STARTED, SpeakerLabeler())
+        confirmed, _ = mapper.map(
+            [
+                _seg(0, 0.2, "Yeah.", completed=True),
+                _seg(1, 3, "Lighting works.", completed=True, speaker="SPEAKER_00"),
+                _seg(3, 3.2, "Okay.", completed=True),
+            ]
+        )
+        # Nobody identified yet for the first one, so it stays generic.
+        assert [s["speaker"] for s in confirmed] == [
+            IN_ROOM_SPEAKER,
+            "Speaker 1",
+            "Speaker 1",
+        ]
+
+    def test_in_progress_text_is_generic_until_it_completes(self):
+        mapper = SegmentMapper("u1", STARTED, SpeakerLabeler())
+        mapper.map([_seg(0, 2, "First.", completed=True, speaker="SPEAKER_00")])
+        _, pending = mapper.map([_seg(2, 3, "And then")])
+        assert pending[0]["speaker"] == IN_ROOM_SPEAKER
+
+    def test_flush_leaves_unfinished_text_with_the_generic_speaker(self):
+        mapper = SegmentMapper("u1", STARTED, SpeakerLabeler())
+        mapper.map(
+            [
+                _seg(0, 2, "First.", completed=True, speaker="SPEAKER_00"),
+                _seg(2, 3, "and one more thing"),
+            ]
+        )
+        assert [s["speaker"] for s in mapper.flush()] == [IN_ROOM_SPEAKER]
+
+    def test_reworded_segment_keeps_its_speaker(self):
+        mapper = SegmentMapper("u1", STARTED, SpeakerLabeler())
+        mapper.map([_seg(0, 2, "Looks god.", completed=True, speaker="SPEAKER_00")])
+        confirmed, _ = mapper.map(
+            [_seg(0, 2, "Looks good.", completed=True, speaker="SPEAKER_01")]
+        )
+        assert confirmed[0]["speaker"] == "Speaker 1"
+
+    def test_numbering_carries_on_across_connections(self):
+        labeler = SpeakerLabeler()
+        first = SegmentMapper("u1", STARTED, labeler)
+        second = SegmentMapper("u2", STARTED, labeler)
+        a, _ = first.map([_seg(0, 2, "One.", completed=True, speaker="SPEAKER_00")])
+        # WhisperLive restarts at SPEAKER_00 on a new connection, and it may
+        # be someone else, so it must not reuse "Speaker 1".
+        b, _ = second.map([_seg(0, 2, "Two.", completed=True, speaker="SPEAKER_00")])
+        assert (a[0]["speaker"], b[0]["speaker"]) == ("Speaker 1", "Speaker 2")
+
+
 class FakeWhisperLive:
     """Stands in for one WhisperLive WebSocket connection."""
 
@@ -167,12 +244,18 @@ class Harness:
     async def on_status(self, message):
         self.statuses.append(message)
 
-    def relay(self, **kwargs) -> InRoomRelay:
+    def relay(self, speaker_detection=False, **kwargs) -> InRoomRelay:
         return InRoomRelay(
             session_id="s1",
             on_transcript=self.on_transcript,
             on_status=self.on_status,
-            config=WhisperLiveConfig(url="ws://wl:9090", model="small", api_key=None),
+            config=WhisperLiveConfig(
+                url="ws://wl:9090",
+                model="small",
+                api_key=None,
+                speaker_detection=speaker_detection,
+                speaker_threshold=None,
+            ),
             connect=self.connect,
             **kwargs,
         )
@@ -383,4 +466,92 @@ class TestInRoomRelay:
         assert h.connect_kwargs[0]["extra_headers"] == {"Authorization": "Bearer k"}
         assert wl.options["model"] == "base"
         assert wl.options["language"] is None
+        await relay.stop()
+
+    async def test_speaker_detection_is_requested_and_labels_segments(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = h.relay(speaker_detection=True)
+
+        await relay.start()
+        assert wl.options["enable_diarization"] is True
+        assert "diarization_threshold" not in wl.options
+
+        relay.feed(b"\x00" * 6400)
+        await _until(lambda: len(wl.audio) == 1)
+        wl.push(
+            segments=[
+                _seg(0, 2, "Looks good.", completed=True, speaker="SPEAKER_00"),
+                _seg(2, 4, "Agreed.", completed=True, speaker="SPEAKER_01"),
+            ]
+        )
+        await _until(lambda: len(h.frames) == 1)
+        assert [s["speaker"] for s in h.frames[0][0]] == ["Speaker 1", "Speaker 2"]
+        await relay.stop()
+
+    async def test_speaker_numbers_are_not_reused_after_a_reconnect(self):
+        first, second = FakeWhisperLive(), FakeWhisperLive()
+        h = Harness([first, second])
+        relay = h.relay(speaker_detection=True)
+
+        await relay.start()
+        relay.feed(b"\x00" * 6400)
+        await _until(lambda: len(first.audio) == 1)
+        first.push(segments=[_seg(0, 2, "One.", completed=True, speaker="SPEAKER_00")])
+        await _until(lambda: len(h.frames) == 1)
+        first.push(message="DISCONNECT")
+
+        await _until(lambda: len(h.opened) == 2)
+        relay.feed(b"\x01" * 6400)
+        await _until(lambda: len(second.audio) == 1)
+        second.push(segments=[_seg(0, 2, "Two.", completed=True, speaker="SPEAKER_00")])
+        await _until(lambda: len(h.frames) == 2)
+        assert h.frames[0][0][0]["speaker"] == "Speaker 1"
+        assert h.frames[1][0][0]["speaker"] == "Speaker 2"
+        await relay.stop()
+
+    async def test_hotwords_are_sent_on_every_connection(self):
+        first, second = FakeWhisperLive(), FakeWhisperLive()
+        h = Harness([first, second])
+        relay = h.relay(hotwords="mk020, roto")
+
+        await relay.start()
+        assert first.options["hotwords"] == "mk020, roto"
+        first.push(message="DISCONNECT")
+        await _until(lambda: len(h.opened) == 2 and second.sent)
+        assert second.options["hotwords"] == "mk020, roto"
+        await relay.stop()
+
+    def test_speaker_settings_come_from_the_environment(self, monkeypatch):
+        monkeypatch.delenv("DNA_IN_ROOM_SPEAKER_DETECTION", raising=False)
+        monkeypatch.delenv("DNA_IN_ROOM_SPEAKER_THRESHOLD", raising=False)
+        config = WhisperLiveConfig()
+        assert (config.speaker_detection, config.speaker_threshold) == (True, None)
+
+        monkeypatch.setenv("DNA_IN_ROOM_SPEAKER_DETECTION", "false")
+        monkeypatch.setenv("DNA_IN_ROOM_SPEAKER_THRESHOLD", "0.4")
+        config = WhisperLiveConfig()
+        assert (config.speaker_detection, config.speaker_threshold) == (False, 0.4)
+
+        monkeypatch.setenv("DNA_IN_ROOM_SPEAKER_THRESHOLD", "loose")
+        assert WhisperLiveConfig().speaker_threshold is None
+
+    async def test_speaker_threshold_is_passed_when_set(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = InRoomRelay(
+            session_id="s1",
+            on_transcript=h.on_transcript,
+            on_status=h.on_status,
+            config=WhisperLiveConfig(
+                url="ws://wl:9090",
+                model="small",
+                api_key=None,
+                speaker_detection=True,
+                speaker_threshold=0.4,
+            ),
+            connect=h.connect,
+        )
+        await relay.start()
+        assert wl.options["diarization_threshold"] == 0.4
         await relay.stop()

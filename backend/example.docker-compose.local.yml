@@ -55,6 +55,10 @@ services:
       # reasonable CPU default.
       - WHISPERLIVE_MODEL=small
       - DNA_DEFAULT_MEETING_MODE=video_conference
+      # Label in-room segments "Speaker 1", "Speaker 2", ... by comparing
+      # voices during the recording. Nothing about a voice is stored. Needs
+      # pyannote.audio on the WhisperLive server (the bundled image has it).
+      - DNA_IN_ROOM_SPEAKER_DETECTION=true
       # Browser-extension transcription route (opt-in). Choosing option 2 under
       # "Transcription route" in ./bootstrap.sh enables it and appends a randomly
       # generated DNA_EXTENSION_KEY here. That key must match

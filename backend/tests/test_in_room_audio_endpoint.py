@@ -44,7 +44,10 @@ class FakeRelay:
     # A (confirmed, pending) frame to emit as soon as the relay starts.
     emit_on_start: tuple[list, list] | None = None
 
-    def __init__(self, session_id, on_transcript, on_status, language=None):
+    def __init__(
+        self, session_id, on_transcript, on_status, language=None, hotwords=None
+    ):
+        self.hotwords = hotwords
         self.session_id = session_id
         self.on_transcript = on_transcript
         self.on_status = on_status
@@ -86,6 +89,7 @@ class TestInRoomAudioWebSocket:
         self.storage = mock.AsyncMock()
         self.storage.get_session.return_value = _session()
         self.storage.upsert_segment = mock.AsyncMock()
+        self.storage.get_project_glossary.return_value = None
         svc = get_transcription_service()
         svc.event_publisher = get_event_publisher()
         svc.storage_provider = self.storage
@@ -174,6 +178,29 @@ class TestInRoomAudioWebSocket:
                 "transcription_resumed_at": None,
             },
         )
+
+    def test_glossary_terms_are_given_to_the_transcriber(self):
+        self.storage.get_project_glossary.return_value = mock.Mock(
+            content="mk020 - the market sequence"
+        )
+        with (
+            mock.patch.object(
+                main, "get_default_glossary_global", return_value="comp: compositing"
+            ),
+            _in_room(),
+            self._connect() as ws,
+        ):
+            ws.send_json({"type": "start"})
+            assert ws.receive_json() == {"type": "ready"}
+        self.storage.get_project_glossary.assert_awaited_once_with("124")
+        assert FakeRelay.instances[0].hotwords == "mk020, comp"
+
+    def test_a_glossary_failure_does_not_stop_the_recording(self):
+        self.storage.get_project_glossary.side_effect = RuntimeError("db down")
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "start"})
+            assert ws.receive_json() == {"type": "ready"}
+        assert FakeRelay.instances[0].hotwords is None
 
     def test_blank_or_malformed_language_means_auto_detect(self):
         for language in ("", "English", 7):

@@ -40,7 +40,12 @@ from dna.glossary_config import (
     get_default_glossary_global,
     inject_glossaries,
 )
-from dna.in_room import IN_ROOM_SPEAKER, InRoomRelay, InRoomRelayError
+from dna.in_room import (
+    IN_ROOM_SPEAKER,
+    InRoomRelay,
+    InRoomRelayError,
+    build_hotwords,
+)
 from dna.llm_providers.llm_provider_base import LLMProviderBase, get_llm_provider
 from dna.meeting_mode import (
     get_transcription_capabilities,
@@ -3165,6 +3170,21 @@ async def _in_room_send(websocket: WebSocket, message: dict) -> None:
         pass
 
 
+async def _in_room_hotwords(storage: Any, project_id: str | None) -> str | None:
+    """Glossary terms for the transcriber, read once when a recording starts.
+
+    A hint only: any failure here must not stop the recording.
+    """
+    try:
+        project = await storage.get_project_glossary(project_id) if project_id else None
+        return build_hotwords(
+            project.content if project else "", get_default_glossary_global()
+        )
+    except Exception:
+        logger.warning("Could not load glossary hotwords", exc_info=True)
+        return None
+
+
 @app.websocket("/ws/sessions/{session_id}/audio")
 async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
     """Inbound WebSocket for in-room microphone audio.
@@ -3200,7 +3220,8 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
         return
 
     storage = get_storage_provider_cached()
-    if await storage.get_session(session_id) is None:
+    dna_session = await storage.get_session(session_id)
+    if dna_session is None:
         await websocket.close(code=1008, reason="session not found")
         return
 
@@ -3263,6 +3284,7 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
         on_transcript=on_transcript,
         on_status=on_status,
         language=language,
+        hotwords=await _in_room_hotwords(storage, dna_session.project_id),
     )
 
     previous = _in_room_streams.get(session_id)

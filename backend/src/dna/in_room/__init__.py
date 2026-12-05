@@ -5,13 +5,16 @@ backend forwards it to a WhisperLive server and feeds the resulting segments
 through the same store-and-broadcast path as every other transcript source.
 """
 
+from dna.in_room.hotwords import build_hotwords
 from dna.in_room.relay import InRoomRelay, InRoomRelayError, WhisperLiveConfig
-from dna.in_room.segments import IN_ROOM_SPEAKER, SegmentMapper
+from dna.in_room.segments import IN_ROOM_SPEAKER, SegmentMapper, SpeakerLabeler
 
 __all__ = [
     "IN_ROOM_SPEAKER",
     "InRoomRelay",
     "InRoomRelayError",
     "SegmentMapper",
+    "SpeakerLabeler",
     "WhisperLiveConfig",
+    "build_hotwords",
 ]

@@ -23,6 +23,9 @@ services:
     build:
       context: ./docker/whisperlive
       dockerfile: Dockerfile
+      args:
+        # Adds pyannote.audio so in-room recordings can tell speakers apart.
+        WHISPERLIVE_SPEAKER_DETECTION: ${WHISPERLIVE_SPEAKER_DETECTION:-true}
     container_name: dna-whisperlive
     # WhisperLive disconnects every client after --max_connection_time, which
     # defaults to 5 minutes. A review runs far longer, so raise it (4 h here).

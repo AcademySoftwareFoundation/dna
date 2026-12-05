@@ -5,7 +5,8 @@ the client opens a WebSocket, sends one JSON options message, waits for
 ``{"message": "SERVER_READY"}``, then sends raw float32 PCM frames. The server
 answers with ``{"segments": [...]}`` messages, ``{"status": "WAIT"}`` when it
 is full, and ``{"message": "DISCONNECT"}`` when the connection has outlived
-its ``--max_connection_time``.
+its ``--max_connection_time``. The options may also carry ``hotwords`` and
+``enable_diarization``; with the latter, completed segments gain a ``speaker``.
 """
 
 import asyncio
@@ -20,7 +21,7 @@ from typing import Any
 
 import websockets
 
-from dna.in_room.segments import SegmentMapper
+from dna.in_room.segments import SegmentMapper, SpeakerLabeler
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +53,20 @@ DRAIN_QUIET_SECONDS = 2.5
 DRAIN_MAX_SECONDS = 10.0
 
 
+def _env_flag(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return default
+    return value.strip().lower() in ("1", "true", "yes", "on")
+
+
+def _env_float(name: str) -> float | None:
+    try:
+        return float(os.getenv(name, ""))
+    except ValueError:
+        return None
+
+
 class InRoomRelayError(Exception):
     """The relay cannot transcribe; the message is safe to show to a user."""
 
@@ -65,6 +80,18 @@ class WhisperLiveConfig:
     # Only for servers started with --api_key.
     api_key: str | None = field(
         default_factory=lambda: os.getenv("WHISPERLIVE_API_KEY") or None
+    )
+    # Ask WhisperLive to tell voices apart. It compares voices in memory for
+    # the length of one connection and keeps nothing afterwards. A server
+    # without the optional pyannote.audio dependency ignores the request and
+    # every segment stays "Speaker".
+    speaker_detection: bool = field(
+        default_factory=lambda: _env_flag("DNA_IN_ROOM_SPEAKER_DETECTION", True)
+    )
+    # How alike two voices must be (0-1) to count as the same speaker. Lower
+    # merges more readily; unset uses WhisperLive's default (0.55).
+    speaker_threshold: float | None = field(
+        default_factory=lambda: _env_float("DNA_IN_ROOM_SPEAKER_THRESHOLD")
     )
 
 
@@ -84,10 +111,13 @@ class InRoomRelay:
         language: str | None = None,
         config: WhisperLiveConfig | None = None,
         connect: Callable[..., Awaitable[Any]] | None = None,
+        hotwords: str | None = None,
     ) -> None:
         self.session_id = session_id
         self.language = language or None
+        self.hotwords = hotwords or None
         self.config = config or WhisperLiveConfig()
+        self._labeler = SpeakerLabeler() if self.config.speaker_detection else None
         self.dropped_chunks = 0
         self._on_transcript = on_transcript
         self._on_status = on_status
@@ -235,18 +265,7 @@ class InRoomRelay:
             kwargs["extra_headers"] = {"Authorization": f"Bearer {self.config.api_key}"}
         ws = await self._connect(self.config.url, **kwargs)
         try:
-            await ws.send(
-                json.dumps(
-                    {
-                        "uid": uid,
-                        "language": self.language,
-                        "task": "transcribe",
-                        "model": self.config.model,
-                        "use_vad": True,
-                        "audio_format": "float32",
-                    }
-                )
-            )
+            await ws.send(json.dumps(self._options(uid)))
             server_ready = asyncio.Event()
             receiver = asyncio.create_task(self._receive(ws, uid, server_ready))
             sender = asyncio.create_task(self._send(ws, uid, server_ready))
@@ -266,12 +285,29 @@ class InRoomRelay:
             except Exception:
                 pass
 
+    def _options(self, uid: str) -> dict[str, Any]:
+        options: dict[str, Any] = {
+            "uid": uid,
+            "language": self.language,
+            "task": "transcribe",
+            "model": self.config.model,
+            "use_vad": True,
+            "audio_format": "float32",
+        }
+        if self.hotwords:
+            options["hotwords"] = self.hotwords
+        if self.config.speaker_detection:
+            options["enable_diarization"] = True
+            if self.config.speaker_threshold is not None:
+                options["diarization_threshold"] = self.config.speaker_threshold
+        return options
+
     async def _send(self, ws: Any, uid: str, server_ready: asyncio.Event) -> None:
         await server_ready.wait()
         # Audio time starts with the first chunk sent on this connection, so
         # that is the wall-clock anchor for its segment offsets.
         chunk = await self._queue.get()
-        self._mapper = SegmentMapper(uid, datetime.now(timezone.utc))
+        self._mapper = SegmentMapper(uid, datetime.now(timezone.utc), self._labeler)
         self._mapper.language = self.language
         while True:
             await ws.send(chunk)
