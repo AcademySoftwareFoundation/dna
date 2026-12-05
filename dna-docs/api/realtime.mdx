@@ -5,15 +5,17 @@ title: Real-time
 
 # Real-time
 
-The backend has two WebSocket endpoints. Neither appears in the OpenAPI
+The backend has three WebSocket endpoints. None appears in the OpenAPI
 reference, so they are described here.
 
 | Endpoint | Direction | Authentication | Available |
 |---|---|---|---|
 | `/ws` | Server → client events | None | Always |
 | `/transcription/extension/ingest` | Client → server transcript frames | `token` and `key` query parameters | When `DNA_ENABLE_EXTENSION_TRANSCRIPTION=true` |
+| `/ws/sessions/{session_id}/audio` | Client → server microphone audio | `token` query parameter | When `DNA_ENABLE_IN_ROOM_TRANSCRIPTION=true` |
 
-All frames are JSON text messages.
+All frames are JSON text messages, except the audio frames on the in-room
+socket, which are binary.
 
 ## Event stream: `/ws`
 
@@ -196,3 +198,46 @@ async def main():
 
 asyncio.run(main())
 ```
+
+## In-room audio: `/ws/sessions/{session_id}/audio`
+
+Streams a microphone to DNA for transcription when a review is held in one
+room rather than on a call. The DNA web app is one client; anything that can
+open a WebSocket and produce PCM can be another.
+
+1. Connect with `?token=<bearer token>`. The server closes with code `1008`
+   if in-room transcription is disabled, the token is invalid, or the session
+   does not exist.
+2. Send a start message:
+
+   ```json
+   {"type": "start", "language": "en", "sample_rate": 16000}
+   ```
+
+   `language` is an ISO 639-1 code; omit it or send `""` to auto-detect.
+   `sample_rate` is optional and must be `16000` if present.
+3. Wait for `{"type": "ready"}`. The first start after the transcription
+   server restarts can take a minute or two while it loads its model.
+4. Send audio as **binary** frames: 16 kHz, mono, little-endian 32-bit float
+   PCM, about 100 ms (1600 samples, 6400 bytes) per frame. Frames that are
+   empty, not a whole number of samples, or larger than 256 kB are ignored.
+5. Send `{"type": "stop"}` or close the socket to finish. The server keeps
+   listening to the transcriber for a few seconds so the last words spoken are
+   not lost, then closes.
+
+Server messages:
+
+| Message | Meaning |
+|---|---|
+| `{"type": "ready"}` | The transcriber is ready; start sending audio. |
+| `{"type": "transcriber", "status": "reconnecting"}` | The backend lost its transcriber connection and is retrying. Keep sending audio; up to 30 s is buffered. |
+| `{"type": "transcriber", "status": "ready"}` | The transcriber is back. |
+| `{"type": "stopped", "reason": "superseded"}` | Another client started recording the same session; this one was closed. |
+| `{"type": "error", "error": "..."}` | Recording cannot continue; the socket closes after this. The text is suitable to show to a user. |
+| `{"type": "pong", "ts": ...}` | Reply to `{"type": "ping", "ts": ...}`. |
+
+Transcript text does not come back on this socket. Segments are stored
+against the session's in-review version and broadcast on `/ws` as `transcript`
+frames, exactly as for a meeting bot, with the speaker set to `Speaker`.
+Pausing transcription on the session discards incoming segments while paused.
+

@@ -59,6 +59,12 @@ export type {
   UseAudioInputDevicesResult,
 } from './useAudioInputDevices';
 
+export {
+  useInRoomTranscription,
+  useInRoomLevel,
+} from './useInRoomTranscription';
+export type { UseInRoomTranscriptionResult } from './useInRoomTranscription';
+
 export { useProdtrackTabSync } from './useProdtrackTabSync';
 export type {
   UseProdtrackTabSyncParams,

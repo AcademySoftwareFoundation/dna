@@ -18,4 +18,5 @@ export * from './entityFields';
 export * from './sessions';
 export * from './transcriptionLanguages';
 export * from './meetingMode';
+export * from './inRoomAudio';
 export * from './desktopAuth';

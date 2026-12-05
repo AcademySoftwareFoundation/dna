@@ -1564,9 +1564,10 @@ replacing it: `TRANSCRIPTION_PROVIDER` still selects the bot provider for the
 whole process, while the meeting mode is chosen per user and recorded per
 session.
 
-> **Status:** the mode, its configuration and the Settings control are in
-> place. In In-Room mode the transcription menu shows a microphone picker with
-> Start disabled; audio capture and the WhisperLive relay are not built yet.
+> **Status:** live in-room transcription works end to end. Not built yet:
+> saving the session audio, resuming after the browser loses its connection
+> to DNA, and telling speakers apart (every segment is attributed to
+> `Speaker`).
 
 ### How the mode is resolved
 
@@ -1589,10 +1590,48 @@ session.
 |----------|---------|-------------|
 | `DNA_ENABLE_IN_ROOM_TRANSCRIPTION` | `false` | Offers the `in_room` meeting mode. |
 | `DNA_DEFAULT_MEETING_MODE` | `video_conference` | Mode for users who have not chosen one. `in_room` is ignored unless in-room is enabled. |
-| `WHISPERLIVE_URL` | `ws://whisperlive:9090` | WhisperLive server as the **backend** reaches it. Reserved for the in-room relay; not read yet. |
+| `WHISPERLIVE_URL` | `ws://whisperlive:9090` | WhisperLive server as the **backend** reaches it. The browser never connects to it. |
+| `WHISPERLIVE_MODEL` | `small` | Whisper model requested for in-room audio. |
+| `WHISPERLIVE_API_KEY` | unset | Bearer key, for a WhisperLive server started with `--api_key`. |
 
 `./bootstrap.sh` sets all three under **In-room transcription** (first-time
 setup and the settings menu). When `WHISPERLIVE_URL` is the bundled
 `ws://whisperlive:9090`, bootstrap adds `docker-compose.whisperlive.yml` to
 the stack; any other URL is treated as an external server and no local
 container is started.
+
+### In-room data flow
+
+```
+Browser (DNA web app)                         Backend                       WhisperLive
+getUserMedia(deviceId)
+  └ AudioWorklet (mono, native rate)
+      └ PcmResampler → 16 kHz
+          └ PcmChunker → 100 ms float32
+              └ WS /ws/sessions/{id}/audio ──► in_room_audio_ingest
+                                                └ InRoomRelay (queue) ───────► ws://whisperlive:9090
+                                                                              ◄─ {"segments": [...]}
+                                                └ SegmentMapper
+                                                └ ingest_extension_transcript
+                                                    └ _store_and_broadcast ──► MongoDB + /ws "transcript"
+```
+
+| Component | Location | Role |
+|-----------|----------|------|
+| `InRoomRecorder` | `frontend/packages/app/src/inRoom/inRoomRecorder.ts` | Owns the microphone, audio graph and audio socket. A tab-wide singleton, because the transcription menu remounts when the sidebar collapses and a recording has to outlast that. |
+| `dna-pcm-capture.worklet.js` | `frontend/packages/app/public/` | Audio-thread processor: downmix to mono and post batches to the main thread. |
+| `PcmResampler`, `PcmChunker` | `frontend/packages/core/src/inRoomAudio.ts` | Resample to 16 kHz and cut into 100 ms frames. Plain arithmetic, reusable by other clients. |
+| `in_room_audio_ingest` | `backend/src/main.py` | The audio WebSocket: auth, start handshake, one recording per session. Protocol in `dna-docs/api/realtime.mdx`. |
+| `InRoomRelay` | `backend/src/dna/in_room/relay.py` | One WhisperLive connection per recording, fed from a bounded queue so a slow transcriber never blocks capture. Reconnects when WhisperLive drops the connection and drains late results on Stop. |
+| `SegmentMapper` | `backend/src/dna/in_room/segments.py` | WhisperLive result window → DNA `confirmed` / `pending`. Stores each completed segment once and promotes the sentence in progress when the stream ends. |
+
+Segments enter `_store_and_broadcast` through the same call the browser
+extension uses, so pause/resume, speaker rename rules and edit protection
+behave as they do for every other source.
+
+**WhisperLive connection limit.** WhisperLive disconnects each client after
+`--max_connection_time`, 5 minutes by default. `docker-compose.whisperlive.yml`
+raises it to 4 hours (`WHISPERLIVE_MAX_CONNECTION_TIME`). If you run your own
+server, raise it there too; otherwise the relay reconnects every time the limit
+is hit, which works but can clip a word at each boundary.
+

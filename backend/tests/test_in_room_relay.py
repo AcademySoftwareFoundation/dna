@@ -1,0 +1,386 @@
+"""Tests for the in-room segment mapper and the WhisperLive relay."""
+
+import asyncio
+import json
+from datetime import datetime, timezone
+
+import pytest
+
+from dna.in_room import relay as relay_module
+from dna.in_room.relay import InRoomRelay, InRoomRelayError, WhisperLiveConfig
+from dna.in_room.segments import IN_ROOM_SPEAKER, SegmentMapper
+
+STARTED = datetime(2026, 12, 5, 17, 0, 0, tzinfo=timezone.utc)
+
+
+def _seg(start, end, text, completed=False):
+    # WhisperLive formats times as strings with three decimals.
+    return {
+        "start": f"{start:.3f}",
+        "end": f"{end:.3f}",
+        "text": text,
+        "completed": completed,
+    }
+
+
+class TestSegmentMapper:
+    def test_splits_completed_from_in_progress(self):
+        mapper = SegmentMapper("uid", STARTED)
+        confirmed, pending = mapper.map(
+            [_seg(0, 2.5, " Looks good. ", completed=True), _seg(2.5, 4, "Next")]
+        )
+
+        assert [s["text"] for s in confirmed] == ["Looks good."]
+        assert confirmed[0]["segment_id"] == "uid:0"
+        assert confirmed[0]["completed"] is True
+        assert confirmed[0]["speaker"] == IN_ROOM_SPEAKER
+        assert confirmed[0]["absolute_start_time"] == "2026-12-05T17:00:00Z"
+        assert confirmed[0]["absolute_end_time"] == "2026-12-05T17:00:02.500000Z"
+        assert [s["text"] for s in pending] == ["Next"]
+        assert pending[0]["segment_id"] == "uid:2500"
+        assert "completed" not in pending[0]
+
+    def test_resent_window_does_not_re_emit_completed_segments(self):
+        mapper = SegmentMapper("uid", STARTED)
+        mapper.map([_seg(0, 2, "One.", completed=True), _seg(2, 3, "Tw")])
+        confirmed, pending = mapper.map(
+            [
+                _seg(0, 2, "One.", completed=True),
+                _seg(2, 4, "Two.", completed=True),
+                _seg(4, 5, "Thr"),
+            ]
+        )
+
+        assert [s["text"] for s in confirmed] == ["Two."]
+        assert [s["text"] for s in pending] == ["Thr"]
+
+    def test_completed_segment_is_re_emitted_when_its_text_changes(self):
+        mapper = SegmentMapper("uid", STARTED)
+        mapper.map([_seg(0, 2, "One", completed=True)])
+        confirmed, _ = mapper.map([_seg(0, 2, "One.", completed=True)])
+
+        assert [s["text"] for s in confirmed] == ["One."]
+
+    def test_unchanged_message_maps_to_nothing(self):
+        mapper = SegmentMapper("uid", STARTED)
+        message = [_seg(0, 2, "One.", completed=True), _seg(2, 3, "Two")]
+        assert mapper.map(message) is not None
+        assert mapper.map(message) is None
+
+    def test_pending_text_that_clears_is_still_reported(self):
+        mapper = SegmentMapper("uid", STARTED)
+        mapper.map([_seg(0, 1, "Hm")])
+        assert mapper.map([]) == ([], [])
+
+    def test_skips_blank_and_malformed_segments(self):
+        mapper = SegmentMapper("uid", STARTED)
+        confirmed, pending = mapper.map(
+            [
+                _seg(0, 1, "   ", completed=True),
+                {"start": "oops", "end": "1.000", "text": "x", "completed": True},
+                "not a segment",
+                _seg(1, 2, "Kept.", completed=True),
+            ]
+        )
+        assert [s["text"] for s in confirmed] == ["Kept."]
+        assert pending == []
+
+    def test_flush_promotes_the_sentence_in_progress_once(self):
+        mapper = SegmentMapper("uid", STARTED)
+        mapper.map([_seg(0, 2, "One.", completed=True), _seg(2, 3, "and the last")])
+
+        promoted = mapper.flush()
+
+        assert [s["text"] for s in promoted] == ["and the last"]
+        assert promoted[0]["completed"] is True
+        assert mapper.flush() == []
+
+    def test_carries_the_detected_language(self):
+        mapper = SegmentMapper("uid", STARTED)
+        mapper.language = "fr"
+        confirmed, _ = mapper.map([_seg(0, 1, "Bonjour.", completed=True)])
+        assert confirmed[0]["language"] == "fr"
+
+
+class FakeWhisperLive:
+    """Stands in for one WhisperLive WebSocket connection."""
+
+    def __init__(self, auto_ready=True):
+        self.sent: list = []
+        self.closed = False
+        self.auto_ready = auto_ready
+        self._incoming: asyncio.Queue = asyncio.Queue()
+
+    @property
+    def options(self) -> dict:
+        return json.loads(self.sent[0])
+
+    @property
+    def audio(self) -> list[bytes]:
+        return [m for m in self.sent if isinstance(m, bytes)]
+
+    def push(self, **message) -> None:
+        self._incoming.put_nowait(json.dumps({"uid": self.options["uid"], **message}))
+
+    def drop(self) -> None:
+        self._incoming.put_nowait(None)
+
+    async def send(self, data) -> None:
+        self.sent.append(data)
+        if len(self.sent) == 1 and self.auto_ready:
+            self.push(message="SERVER_READY", backend="faster_whisper")
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        item = await self._incoming.get()
+        if item is None:
+            raise StopAsyncIteration
+        return item
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+class Harness:
+    def __init__(self, connections):
+        self.connections = list(connections)
+        self.opened: list = []
+        self.connect_kwargs: list[dict] = []
+        self.frames: list[tuple[list, list]] = []
+        self.statuses: list[dict] = []
+
+    async def connect(self, url, **kwargs):
+        self.connect_kwargs.append({"url": url, **kwargs})
+        if not self.connections:
+            raise OSError("connection refused")
+        conn = self.connections.pop(0)
+        if isinstance(conn, Exception):
+            raise conn
+        self.opened.append(conn)
+        return conn
+
+    async def on_transcript(self, confirmed, pending):
+        self.frames.append((confirmed, pending))
+
+    async def on_status(self, message):
+        self.statuses.append(message)
+
+    def relay(self, **kwargs) -> InRoomRelay:
+        return InRoomRelay(
+            session_id="s1",
+            on_transcript=self.on_transcript,
+            on_status=self.on_status,
+            config=WhisperLiveConfig(url="ws://wl:9090", model="small", api_key=None),
+            connect=self.connect,
+            **kwargs,
+        )
+
+
+async def _until(predicate, timeout=1.0):
+    async def wait():
+        while not predicate():
+            await asyncio.sleep(0.005)
+
+    await asyncio.wait_for(wait(), timeout)
+
+
+@pytest.fixture(autouse=True)
+def _fast_reconnects(monkeypatch):
+    monkeypatch.setattr(relay_module, "RECONNECT_DELAYS_SECONDS", (0.0, 0.0))
+    monkeypatch.setattr(relay_module, "DRAIN_QUIET_SECONDS", 0.0)
+    monkeypatch.setattr(relay_module, "DRAIN_MAX_SECONDS", 0.0)
+
+
+class TestInRoomRelay:
+    async def test_handshake_then_audio_then_segments(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = h.relay(language="en")
+
+        await relay.start()
+        assert wl.options == {
+            "uid": wl.options["uid"],
+            "language": "en",
+            "task": "transcribe",
+            "model": "small",
+            "use_vad": True,
+            "audio_format": "float32",
+        }
+        assert wl.options["uid"].startswith("dna-s1-")
+
+        relay.feed(b"\x00" * 6400)
+        relay.feed(b"\x01" * 6400)
+        await _until(lambda: len(wl.audio) == 2)
+        assert wl.audio == [b"\x00" * 6400, b"\x01" * 6400]
+
+        wl.push(segments=[_seg(0, 2, "Looks good.", completed=True), _seg(2, 3, "Ne")])
+        await _until(lambda: len(h.frames) == 1)
+        confirmed, pending = h.frames[0]
+        assert [s["text"] for s in confirmed] == ["Looks good."]
+        assert confirmed[0]["language"] == "en"
+        assert [s["text"] for s in pending] == ["Ne"]
+
+        await relay.stop()
+        assert wl.closed is True
+
+    async def test_stop_keeps_the_sentence_in_progress(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = h.relay()
+        await relay.start()
+        relay.feed(b"\x00" * 4)
+        await _until(lambda: len(wl.audio) == 1)
+        wl.push(segments=[_seg(0, 2, "still talking")])
+        await _until(lambda: len(h.frames) == 1)
+
+        await relay.stop()
+
+        confirmed, pending = h.frames[-1]
+        assert [s["text"] for s in confirmed] == ["still talking"]
+        assert confirmed[0]["completed"] is True
+        assert pending == []
+
+    async def test_stop_waits_for_results_still_on_their_way(self, monkeypatch):
+        monkeypatch.setattr(relay_module, "DRAIN_QUIET_SECONDS", 0.15)
+        monkeypatch.setattr(relay_module, "DRAIN_MAX_SECONDS", 2.0)
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = h.relay()
+        await relay.start()
+        relay.feed(b"\x00" * 4)
+        await _until(lambda: len(wl.audio) == 1)
+
+        stopping = asyncio.create_task(relay.stop())
+        await asyncio.sleep(0.05)
+        # Audio offered after Stop is not accepted...
+        relay.feed(b"\x01" * 4)
+        # ...but the transcriber's answer to earlier audio still lands.
+        wl.push(segments=[_seg(0, 2, "the last thing said.", completed=True)])
+        await stopping
+
+        assert len(wl.audio) == 1
+        assert [s["text"] for s in h.frames[0][0]] == ["the last thing said."]
+        assert wl.closed is True
+
+    async def test_stop_does_not_wait_past_the_drain_limit(self, monkeypatch):
+        monkeypatch.setattr(relay_module, "DRAIN_QUIET_SECONDS", 5.0)
+        monkeypatch.setattr(relay_module, "DRAIN_MAX_SECONDS", 0.1)
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = h.relay()
+        await relay.start()
+        relay.feed(b"\x00" * 4)
+        await _until(lambda: len(wl.audio) == 1)
+
+        await asyncio.wait_for(relay.stop(), timeout=1.0)
+
+    async def test_no_audio_is_sent_before_server_ready(self):
+        wl = FakeWhisperLive(auto_ready=False)
+        h = Harness([wl])
+        relay = h.relay()
+        starting = asyncio.create_task(relay.start())
+        await _until(lambda: len(wl.sent) == 1)
+        relay.feed(b"\x00" * 4)
+        await asyncio.sleep(0.02)
+        assert wl.audio == []
+        assert not starting.done()
+
+        wl.push(message="SERVER_READY")
+        await starting
+        await _until(lambda: len(wl.audio) == 1)
+        await relay.stop()
+
+    async def test_start_fails_fast_when_whisperlive_is_unreachable(self):
+        h = Harness([])
+        with pytest.raises(InRoomRelayError, match="Could not reach"):
+            await h.relay().start()
+        assert len(h.connect_kwargs) == 1
+
+    async def test_start_reports_a_full_server(self):
+        wl = FakeWhisperLive(auto_ready=False)
+        h = Harness([wl])
+        relay = h.relay()
+        starting = asyncio.create_task(relay.start())
+        await _until(lambda: len(wl.sent) == 1)
+        wl.push(status="WAIT", message=3.5)
+
+        with pytest.raises(InRoomRelayError, match="busy"):
+            await starting
+
+    async def test_reconnects_after_disconnect_and_keeps_transcribing(self):
+        first, second = FakeWhisperLive(), FakeWhisperLive()
+        h = Harness([first, second])
+        relay = h.relay()
+        await relay.start()
+        relay.feed(b"\x00" * 4)
+        await _until(lambda: len(first.audio) == 1)
+        first.push(segments=[_seg(0, 2, "before the drop")])
+        await _until(lambda: len(h.frames) == 1)
+
+        # WhisperLive's --max_connection_time ran out.
+        first.push(message="DISCONNECT")
+        await _until(lambda: len(h.opened) == 2)
+        relay.feed(b"\x02" * 4)
+        await _until(lambda: len(second.audio) == 1)
+        second.push(segments=[_seg(0, 1, "after.", completed=True)])
+        await _until(lambda: len(h.frames) == 3)
+
+        # The draft from the first connection was kept, not lost.
+        assert [s["text"] for s in h.frames[1][0]] == ["before the drop"]
+        assert [s["text"] for s in h.frames[2][0]] == ["after."]
+        assert second.options["uid"] != first.options["uid"]
+        assert {"type": "transcriber", "status": "reconnecting"} in h.statuses
+        assert {"type": "transcriber", "status": "ready"} in h.statuses
+        assert first.closed is True
+        await relay.stop()
+
+    async def test_gives_up_with_an_error_when_reconnects_keep_failing(self):
+        first = FakeWhisperLive()
+        h = Harness([first])
+        relay = h.relay()
+        await relay.start()
+
+        first.drop()
+
+        await _until(lambda: any(s["type"] == "error" for s in h.statuses))
+        # The original connection plus one attempt per configured delay.
+        assert len(h.connect_kwargs) == 3
+        await relay.stop()
+
+    async def test_oldest_audio_is_dropped_when_the_transcriber_falls_behind(
+        self, monkeypatch
+    ):
+        monkeypatch.setattr(relay_module, "MAX_QUEUED_CHUNKS", 2)
+        wl = FakeWhisperLive(auto_ready=False)
+        h = Harness([wl])
+        relay = h.relay()
+        starting = asyncio.create_task(relay.start())
+        await _until(lambda: len(wl.sent) == 1)
+
+        for i in range(4):
+            relay.feed(bytes([i]) * 4)
+        assert relay.dropped_chunks == 2
+
+        wl.push(message="SERVER_READY")
+        await starting
+        await _until(lambda: len(wl.audio) == 2)
+        assert wl.audio == [bytes([2]) * 4, bytes([3]) * 4]
+        await relay.stop()
+
+    async def test_api_key_is_sent_as_a_bearer_header(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = InRoomRelay(
+            session_id="s1",
+            on_transcript=h.on_transcript,
+            on_status=h.on_status,
+            config=WhisperLiveConfig(url="ws://wl:9090", model="base", api_key="k"),
+            connect=h.connect,
+        )
+        await relay.start()
+        assert h.connect_kwargs[0]["extra_headers"] == {"Authorization": "Bearer k"}
+        assert wl.options["model"] == "base"
+        assert wl.options["language"] is None
+        await relay.stop()

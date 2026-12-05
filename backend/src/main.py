@@ -1,8 +1,11 @@
 """FastAPI application entry point."""
 
+import asyncio
 import hmac
+import json
 import logging
 import os
+import re
 import shutil
 import uuid
 from datetime import datetime, timezone
@@ -37,8 +40,12 @@ from dna.glossary_config import (
     get_default_glossary_global,
     inject_glossaries,
 )
+from dna.in_room import IN_ROOM_SPEAKER, InRoomRelay, InRoomRelayError
 from dna.llm_providers.llm_provider_base import LLMProviderBase, get_llm_provider
-from dna.meeting_mode import get_transcription_capabilities
+from dna.meeting_mode import (
+    get_transcription_capabilities,
+    in_room_transcription_enabled,
+)
 from dna.models import (
     SCRATCH_VERSION_ID,
     AddVersionToPlaylistRequest,
@@ -3132,6 +3139,200 @@ async def extension_transcription_ingest(websocket: WebSocket):
             await websocket.send_json({"type": "error", "error": "unknown_type"})
     except WebSocketDisconnect:
         pass
+
+
+# -----------------------------------------------------------------------------
+# In-room transcription (microphone audio inbound path)
+# -----------------------------------------------------------------------------
+
+# One recording per session. A second Start (another tab, or a reconnect while
+# the old socket lingers) takes over rather than mixing two microphones.
+_in_room_streams: dict[str, WebSocket] = {}
+
+# 16 kHz mono float32 is 64 kB/s; clients send ~100 ms chunks. Anything far
+# larger is not this protocol.
+_IN_ROOM_MAX_CHUNK_BYTES = 256 * 1024
+_IN_ROOM_START_TIMEOUT_SECONDS = 10.0
+_IN_ROOM_SAMPLE_RATE = 16000
+_IN_ROOM_LANGUAGE_RE = re.compile(r"^[a-z]{2,3}$")
+
+
+async def _in_room_send(websocket: WebSocket, message: dict) -> None:
+    """Send a status message, ignoring a client that has already gone."""
+    try:
+        await websocket.send_json(message)
+    except Exception:
+        pass
+
+
+@app.websocket("/ws/sessions/{session_id}/audio")
+async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
+    """Inbound WebSocket for in-room microphone audio.
+
+    Any client can stream to it: the web app today, a desktop app or review
+    tool plugin later. Protocol:
+
+    1. Connect with the bearer-equivalent ``token`` query parameter.
+    2. Send ``{"type": "start", "language": "en"}`` as text. ``language`` is an
+       ISO 639-1 code; omit it or send ``""`` to auto-detect.
+    3. Wait for ``{"type": "ready"}``. The first start after the transcription
+       server restarts can take a while because it loads its model.
+    4. Send audio as binary frames: 16 kHz mono little-endian float32 PCM,
+       about 100 ms per frame.
+    5. Send ``{"type": "stop"}`` (or just close) to finish.
+
+    The server may also send ``{"type": "transcriber", "status":
+    "reconnecting" | "ready"}``, ``{"type": "stopped", "reason":
+    "superseded"}`` when another client starts recording the same session, and
+    ``{"type": "error", "error": "..."}`` before closing. Transcript text is
+    not returned here: it is stored against the session's in-review version
+    and broadcast on ``/ws`` like any other transcript.
+
+    Gated by ``DNA_ENABLE_IN_ROOM_TRANSCRIPTION``.
+    """
+    if not in_room_transcription_enabled():
+        await websocket.close(code=1008, reason="in-room transcription disabled")
+        return
+
+    user_email = _authenticate_ws_token(websocket.query_params.get("token"))
+    if user_email is None:
+        await websocket.close(code=1008, reason="unauthorized")
+        return
+
+    storage = get_storage_provider_cached()
+    if await storage.get_session(session_id) is None:
+        await websocket.close(code=1008, reason="session not found")
+        return
+
+    await websocket.accept()
+
+    try:
+        start = await asyncio.wait_for(
+            websocket.receive_json(), timeout=_IN_ROOM_START_TIMEOUT_SECONDS
+        )
+    except Exception:
+        await _in_room_send(
+            websocket, {"type": "error", "error": "Expected a start message."}
+        )
+        await websocket.close(code=1003)
+        return
+    if not isinstance(start, dict) or start.get("type") != "start":
+        await _in_room_send(
+            websocket, {"type": "error", "error": "Expected a start message."}
+        )
+        await websocket.close(code=1003)
+        return
+    if start.get("sample_rate", _IN_ROOM_SAMPLE_RATE) != _IN_ROOM_SAMPLE_RATE:
+        await _in_room_send(
+            websocket,
+            {"type": "error", "error": "Audio must be 16 kHz mono float32."},
+        )
+        await websocket.close(code=1003)
+        return
+    language = start.get("language") or None
+    if language is not None and not (
+        isinstance(language, str) and _IN_ROOM_LANGUAGE_RE.match(language)
+    ):
+        language = None
+
+    service = get_transcription_service()
+
+    async def on_transcript(confirmed: list, pending: list) -> None:
+        # Same path as extension frames, so pause/resume, rename rules and
+        # edit protection apply unchanged.
+        await service.ingest_extension_transcript(
+            {
+                "session_id": session_id,
+                "speaker": IN_ROOM_SPEAKER,
+                "confirmed": confirmed,
+                "pending": pending,
+                "ts": datetime.now(timezone.utc).isoformat(),
+            }
+        )
+
+    async def on_status(message: dict) -> None:
+        await _in_room_send(websocket, message)
+        if message.get("type") == "error":
+            try:
+                await websocket.close(code=1011)
+            except Exception:
+                pass
+
+    relay = InRoomRelay(
+        session_id=session_id,
+        on_transcript=on_transcript,
+        on_status=on_status,
+        language=language,
+    )
+
+    previous = _in_room_streams.get(session_id)
+    _in_room_streams[session_id] = websocket
+    if previous is not None:
+        await _in_room_send(previous, {"type": "stopped", "reason": "superseded"})
+        try:
+            await previous.close(code=1000)
+        except Exception:
+            pass
+
+    try:
+        try:
+            await relay.start()
+        except InRoomRelayError as e:
+            await _in_room_send(websocket, {"type": "error", "error": str(e)})
+            await websocket.close(code=1011)
+            return
+
+        await storage.update_session(
+            session_id,
+            {
+                "meeting_mode": MeetingMode.IN_ROOM.value,
+                "transcription_paused": False,
+                "transcription_resumed_at": None,
+            },
+        )
+        logger.info(
+            "In-room recording started: session=%s user=%s", session_id, user_email
+        )
+        await websocket.send_json({"type": "ready"})
+
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+            chunk = message.get("bytes")
+            if chunk is not None:
+                # Whole float32 samples only; a torn frame would shift every
+                # sample after it.
+                if 0 < len(chunk) <= _IN_ROOM_MAX_CHUNK_BYTES and len(chunk) % 4 == 0:
+                    relay.feed(chunk)
+                continue
+            text = message.get("text")
+            if text is None:
+                continue
+            try:
+                control = json.loads(text)
+            except ValueError:
+                continue
+            if not isinstance(control, dict):
+                continue
+            if control.get("type") == "stop":
+                break
+            if control.get("type") == "ping":
+                await _in_room_send(
+                    websocket, {"type": "pong", "ts": control.get("ts")}
+                )
+    except (WebSocketDisconnect, RuntimeError):
+        # RuntimeError: receive() after the socket was closed from on_status.
+        pass
+    finally:
+        if _in_room_streams.get(session_id) is websocket:
+            del _in_room_streams[session_id]
+        await relay.stop()
+        logger.info("In-room recording stopped: session=%s", session_id)
+        try:
+            await websocket.close(code=1000)
+        except Exception:
+            pass
 
 
 # -----------------------------------------------------------------------------

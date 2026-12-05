@@ -50,6 +50,10 @@ services:
       # video_conference or in_room, for users who have not chosen one.
       - DNA_ENABLE_IN_ROOM_TRANSCRIPTION=false
       - WHISPERLIVE_URL=ws://whisperlive:9090
+      # Whisper model WhisperLive loads for in-room audio (tiny, base, small,
+      # medium, large-v3, ...). Larger is more accurate and slower; small is a
+      # reasonable CPU default.
+      - WHISPERLIVE_MODEL=small
       - DNA_DEFAULT_MEETING_MODE=video_conference
       # Browser-extension transcription route (opt-in). Choosing option 2 under
       # "Transcription route" in ./bootstrap.sh enables it and appends a randomly

@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ResolvedMeetingMode } from '@dna/core';
-import type { UseAudioInputDevicesResult } from '../hooks';
+import type {
+  UseAudioInputDevicesResult,
+  UseInRoomTranscriptionResult,
+} from '../hooks';
 import { render, screen, fireEvent } from '../test/render';
 import { TranscriptionMenu } from './TranscriptionMenu';
 
@@ -20,6 +23,16 @@ const IN_ROOM: ResolvedMeetingMode = {
 let meetingMode: ResolvedMeetingMode = VIDEO_CONFERENCE;
 let botStatus: string = 'idle';
 let audioInputs: UseAudioInputDevicesResult;
+let inRoom: UseInRoomTranscriptionResult;
+const IDLE_RECORDING = {
+  status: 'idle',
+  sessionId: null,
+  error: null,
+  startedAt: null,
+  silent: false,
+  reconnecting: false,
+  isActive: false,
+} as const;
 const useAudioInputDevices = vi.fn<
   (enabled: boolean) => UseAudioInputDevicesResult
 >(() => audioInputs);
@@ -27,6 +40,8 @@ const useAudioInputDevices = vi.fn<
 vi.mock('../hooks', () => ({
   DEFAULT_AUDIO_INPUT: 'default',
   useMeetingMode: () => meetingMode,
+  useInRoomTranscription: () => inRoom,
+  useInRoomLevel: () => undefined,
   useAudioInputDevices: (enabled: boolean) => useAudioInputDevices(enabled),
   useSession: () => ({ data: undefined }),
   useTranscription: () => ({
@@ -73,6 +88,12 @@ describe('TranscriptionMenu meeting mode', () => {
     useAudioInputDevices.mockClear();
     meetingMode = VIDEO_CONFERENCE;
     botStatus = 'idle';
+    inRoom = {
+      ...IDLE_RECORDING,
+      start: vi.fn(),
+      stop: vi.fn(),
+      clearError: vi.fn(),
+    };
     audioInputs = {
       status: 'ready',
       devices: [{ deviceId: 'usb-1', label: 'H1essential' }],
@@ -110,9 +131,100 @@ describe('TranscriptionMenu meeting mode', () => {
     ).not.toBeInTheDocument();
     expect(screen.getByText('Microphone')).toBeInTheDocument();
     expect(screen.getByText('H1essential')).toBeInTheDocument();
+  });
+
+  it('starts recording the chosen microphone in the saved language', async () => {
+    meetingMode = IN_ROOM;
+    openMenu();
+    // The language comes from user settings, loaded asynchronously.
+    await screen.findByText('In-Room Transcription');
+    await vi.waitFor(() => {
+      fireEvent.click(
+        screen.getByRole('button', { name: /start transcription/i })
+      );
+      expect(inRoom.start).toHaveBeenLastCalledWith('usb-1', 'en');
+    });
+  });
+
+  it('sends no device id for the system default microphone', () => {
+    meetingMode = IN_ROOM;
+    audioInputs = { ...audioInputs, selectedId: 'default' };
+    openMenu();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /start transcription/i })
+    );
+
+    expect(vi.mocked(inRoom.start).mock.calls[0][0]).toBeNull();
+  });
+
+  it('cannot start without a session to record into', () => {
+    meetingMode = IN_ROOM;
+    render(<TranscriptionMenu sessionId={null} playlistId="42" />);
+    fireEvent.click(screen.getByText('Transcription'));
+
     expect(
       screen.getByRole('button', { name: /start transcription/i })
     ).toBeDisabled();
+  });
+
+  it('shows a live trigger and a stop button while recording', () => {
+    meetingMode = IN_ROOM;
+    inRoom = {
+      ...inRoom,
+      status: 'recording',
+      sessionId: 's1',
+      startedAt: Date.now() - 65_000,
+      isActive: true,
+    };
+    render(<TranscriptionMenu sessionId="s1" playlistId="42" />);
+
+    const live = screen.getByText('Live');
+    expect(live.querySelector('.lucide-mic')).not.toBeNull();
+    fireEvent.click(live);
+
+    expect(screen.getByText('Recording')).toBeInTheDocument();
+    expect(screen.getByText('1:05')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /stop transcription/i }));
+    expect(inRoom.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the recording controls if the mode is switched mid-recording', () => {
+    meetingMode = VIDEO_CONFERENCE;
+    inRoom = { ...inRoom, status: 'recording', sessionId: 's1', isActive: true };
+    render(<TranscriptionMenu sessionId="s1" playlistId="42" />);
+    fireEvent.click(screen.getByText('Live'));
+
+    expect(
+      screen.getByRole('button', { name: /stop transcription/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByPlaceholderText('Paste meeting URL...')
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows why a recording failed', () => {
+    meetingMode = IN_ROOM;
+    inRoom = { ...inRoom, error: 'The microphone was disconnected.' };
+    openMenu();
+    expect(
+      screen.getByText('The microphone was disconnected.')
+    ).toBeInTheDocument();
+  });
+
+  it('warns after a long silence', () => {
+    meetingMode = IN_ROOM;
+    inRoom = {
+      ...inRoom,
+      status: 'recording',
+      sessionId: 's1',
+      isActive: true,
+      silent: true,
+    };
+    render(<TranscriptionMenu sessionId="s1" playlistId="42" />);
+    fireEvent.click(screen.getByText('Live'));
+
+    expect(screen.getByText(/no sound for 30 seconds/i)).toBeInTheDocument();
   });
 
   it('asks for microphone access when the browser hides device names', () => {

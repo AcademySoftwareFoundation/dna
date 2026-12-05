@@ -133,6 +133,6 @@ in the chain as long as the data upstream exists.
 | `DNA_ENABLE_TRANSCRIPT_PUBLISH` | Enables `publish-transcript`; otherwise it returns 404. |
 | `DNA_ENABLE_EXTENSION_TRANSCRIPTION` | Enables the extension ingest socket and its `/health` probe. |
 | `DNA_EXTENSION_KEY` | Shared key the ingest socket requires when set. |
-| `DNA_ENABLE_IN_ROOM_TRANSCRIPTION` | Adds `in_room` to `meeting_modes` in `GET /transcription/capabilities`. Off by default. |
+| `DNA_ENABLE_IN_ROOM_TRANSCRIPTION` | Adds `in_room` to `meeting_modes` in `GET /transcription/capabilities` and opens the [in-room audio socket](/api/realtime). Off by default. |
 | `DNA_DEFAULT_MEETING_MODE` | `video_conference` (default) or `in_room`: the `default_meeting_mode` for users with no saved `meeting_mode`. Ignored if it names a mode that is not enabled. |
 | `DISABLE_DOCS` | Hides `/docs`, `/redoc` and `/openapi.json` on the server. |

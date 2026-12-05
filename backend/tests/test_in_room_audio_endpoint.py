@@ -1,0 +1,245 @@
+"""Tests for WS /ws/sessions/{id}/audio (in-room microphone ingest)."""
+
+import os
+from contextlib import contextmanager
+from unittest import mock
+
+import main
+import pytest
+from fastapi import WebSocketDisconnect
+from fastapi.testclient import TestClient
+from main import app
+
+from dna.events import get_event_publisher, reset_event_publisher
+from dna.in_room import InRoomRelayError
+from dna.models.session import Session
+from dna.transcription_service import (
+    get_transcription_service,
+    reset_transcription_service,
+)
+
+SESSION_ID = "507f1f77bcf86cd799439011"
+URL = f"/ws/sessions/{SESSION_ID}/audio?token=test@example.com"
+CHUNK = b"\x00" * 6400  # 100 ms of 16 kHz float32
+
+
+def _session(**overrides) -> Session:
+    data = {
+        "_id": SESSION_ID,
+        "project_id": "124",
+        "playlist_ids": ["42"],
+        "in_review_playlist_id": "42",
+        "in_review_version_id": "7",
+        "transcription_paused": False,
+    }
+    data.update(overrides)
+    return Session(**data)
+
+
+class FakeRelay:
+    """Records what the endpoint does with the relay; no WhisperLive needed."""
+
+    instances: list["FakeRelay"] = []
+    start_error: Exception | None = None
+    # A (confirmed, pending) frame to emit as soon as the relay starts.
+    emit_on_start: tuple[list, list] | None = None
+
+    def __init__(self, session_id, on_transcript, on_status, language=None):
+        self.session_id = session_id
+        self.on_transcript = on_transcript
+        self.on_status = on_status
+        self.language = language
+        self.chunks: list[bytes] = []
+        self.started = False
+        self.stopped = False
+        FakeRelay.instances.append(self)
+
+    async def start(self):
+        if FakeRelay.start_error is not None:
+            raise FakeRelay.start_error
+        self.started = True
+        if FakeRelay.emit_on_start is not None:
+            await self.on_transcript(*FakeRelay.emit_on_start)
+
+    def feed(self, chunk):
+        self.chunks.append(chunk)
+
+    async def stop(self):
+        self.stopped = True
+
+
+@contextmanager
+def _in_room(enabled=True):
+    env = {"DNA_ENABLE_IN_ROOM_TRANSCRIPTION": "true" if enabled else "false"}
+    with mock.patch.dict(os.environ, env, clear=False):
+        yield
+
+
+class TestInRoomAudioWebSocket:
+    def setup_method(self):
+        reset_event_publisher()
+        reset_transcription_service()
+        FakeRelay.instances = []
+        FakeRelay.start_error = None
+        FakeRelay.emit_on_start = None
+        main._in_room_streams.clear()
+        self.storage = mock.AsyncMock()
+        self.storage.get_session.return_value = _session()
+        self.storage.upsert_segment = mock.AsyncMock()
+        svc = get_transcription_service()
+        svc.event_publisher = get_event_publisher()
+        svc.storage_provider = self.storage
+        self.patches = [
+            mock.patch.object(main, "InRoomRelay", FakeRelay),
+            mock.patch.object(
+                main, "get_storage_provider_cached", lambda: self.storage
+            ),
+        ]
+        for p in self.patches:
+            p.start()
+        self.client = TestClient(app)
+
+    def teardown_method(self):
+        for p in self.patches:
+            p.stop()
+        reset_event_publisher()
+        reset_transcription_service()
+
+    def _connect(self, url=URL):
+        return self.client.websocket_connect(url)
+
+    def test_rejected_when_in_room_is_disabled(self):
+        with _in_room(enabled=False):
+            with pytest.raises(WebSocketDisconnect) as exc:
+                with self._connect():
+                    pass
+        assert exc.value.code == 1008
+        assert FakeRelay.instances == []
+
+    def test_rejected_without_a_valid_token(self):
+        with (
+            _in_room(),
+            mock.patch.object(main, "_authenticate_ws_token", return_value=None),
+        ):
+            with pytest.raises(WebSocketDisconnect) as exc:
+                with self._connect():
+                    pass
+        assert exc.value.code == 1008
+
+    def test_rejected_for_an_unknown_session(self):
+        self.storage.get_session.return_value = None
+        with _in_room():
+            with pytest.raises(WebSocketDisconnect) as exc:
+                with self._connect():
+                    pass
+        assert exc.value.code == 1008
+
+    def test_first_message_must_be_start(self):
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "hello"})
+            assert ws.receive_json()["type"] == "error"
+        assert FakeRelay.instances == []
+
+    def test_rejects_other_sample_rates(self):
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "start", "sample_rate": 48000})
+            assert "16 kHz" in ws.receive_json()["error"]
+        assert FakeRelay.instances == []
+
+    def test_start_streams_audio_and_marks_the_session_in_room(self):
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "start", "language": "fr"})
+            assert ws.receive_json() == {"type": "ready"}
+            relay = FakeRelay.instances[0]
+            assert relay.started and relay.language == "fr"
+
+            ws.send_bytes(CHUNK)
+            ws.send_bytes(b"\x00" * 6401)  # torn float32 frame: ignored
+            ws.send_bytes(b"")
+            ws.send_bytes(CHUNK)
+            ws.send_json({"type": "ping", "ts": 5})
+            assert ws.receive_json() == {"type": "pong", "ts": 5}
+            ws.send_json({"type": "stop"})
+            with pytest.raises(WebSocketDisconnect):
+                ws.receive_json()
+
+        assert relay.chunks == [CHUNK, CHUNK]
+        assert relay.stopped is True
+        assert main._in_room_streams == {}
+        self.storage.update_session.assert_awaited_once_with(
+            SESSION_ID,
+            {
+                "meeting_mode": "in_room",
+                "transcription_paused": False,
+                "transcription_resumed_at": None,
+            },
+        )
+
+    def test_blank_or_malformed_language_means_auto_detect(self):
+        for language in ("", "English", 7):
+            with _in_room(), self._connect() as ws:
+                ws.send_json({"type": "start", "language": language})
+                ws.receive_json()
+            assert FakeRelay.instances[-1].language is None
+
+    def test_relay_is_stopped_when_the_client_just_disconnects(self):
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "start"})
+            ws.receive_json()
+        assert FakeRelay.instances[0].stopped is True
+
+    def test_start_failure_is_reported_and_leaves_the_session_untouched(self):
+        FakeRelay.start_error = InRoomRelayError(
+            "Could not reach the transcription server."
+        )
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "start"})
+            assert ws.receive_json() == {
+                "type": "error",
+                "error": "Could not reach the transcription server.",
+            }
+        self.storage.update_session.assert_not_awaited()
+        assert main._in_room_streams == {}
+
+    def test_transcripts_are_stored_and_broadcast_for_the_in_review_version(self):
+        publisher = get_event_publisher()
+        publisher.ws_manager.broadcast = mock.AsyncMock()
+        segment = {
+            "segment_id": "dna-s:0",
+            "text": "Looks good.",
+            "speaker": "Speaker",
+            "start_time": 0.0,
+            "end_time": 2.0,
+            "absolute_start_time": "2026-12-05T17:00:00Z",
+            "absolute_end_time": "2026-12-05T17:00:02Z",
+            "completed": True,
+        }
+        FakeRelay.emit_on_start = ([segment], [])
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "start"})
+            ws.receive_json()
+
+        self.storage.upsert_segment.assert_awaited_once()
+        kwargs = self.storage.upsert_segment.await_args.kwargs
+        assert kwargs["playlist_id"] == "42"
+        assert kwargs["version_id"] == "7"
+        assert kwargs["segment_id"] == "dna-s:0"
+        envelope = publisher.ws_manager.broadcast.await_args.args[0]
+        assert envelope["type"] == "transcript"
+        assert envelope["session_id"] == SESSION_ID
+        assert envelope["speaker"] == "Speaker"
+
+    def test_a_second_recording_takes_over_the_session(self):
+        with _in_room(), self._connect() as first:
+            first.send_json({"type": "start"})
+            first.receive_json()
+            with self._connect() as second:
+                second.send_json({"type": "start"})
+                assert second.receive_json() == {"type": "ready"}
+                assert first.receive_json() == {
+                    "type": "stopped",
+                    "reason": "superseded",
+                }
+                assert len(main._in_room_streams) == 1
+        assert [r.stopped for r in FakeRelay.instances] == [True, True]
+        assert main._in_room_streams == {}
