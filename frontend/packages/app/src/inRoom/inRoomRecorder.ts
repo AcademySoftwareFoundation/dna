@@ -117,9 +117,9 @@ export class InRoomRecorder {
   private socketReady = false;
   /** Audio waiting to be sent, oldest first. */
   private queue: ArrayBuffer[] = [];
-  private lostAt = 0;
   private retryAttempt = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private giveUpTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private lastHeardAt = 0;
   private pingSentAt = 0;
@@ -319,6 +319,7 @@ export class InRoomRecorder {
             this.setState({ status: 'recording', startedAt: Date.now() });
             this.startHeartbeat(run);
           } else {
+            this.clearGiveUp();
             this.setState({ connectionLost: false, reconnecting: false });
             this.drain();
           }
@@ -366,13 +367,15 @@ export class InRoomRecorder {
     const options = this.options;
     this.dropSocket();
     if (!this.state.connectionLost) {
-      this.lostAt = Date.now();
       this.retryAttempt = 0;
       this.setState({ connectionLost: true, reconnecting: false });
-    }
-    if (Date.now() - this.lostAt >= RECONNECT_GIVE_UP_MS) {
-      this.fail(run, 'Lost the connection to DNA. Recording has stopped.');
-      return;
+      // On its own timer, so an attempt that hangs without failing cannot
+      // keep the recording waiting past the limit.
+      this.giveUpTimer = setTimeout(
+        () =>
+          this.fail(run, 'Lost the connection to DNA. Recording has stopped.'),
+        RECONNECT_GIVE_UP_MS
+      );
     }
     const delay =
       RECONNECT_DELAYS_MS[
@@ -407,6 +410,11 @@ export class InRoomRecorder {
       this.pingSentAt = now;
       socket.send(JSON.stringify({ type: 'ping', ts: now }));
     }, HEARTBEAT_MS);
+  }
+
+  private clearGiveUp(): void {
+    if (this.giveUpTimer) clearTimeout(this.giveUpTimer);
+    this.giveUpTimer = null;
   }
 
   private dropSocket(): void {
@@ -452,6 +460,7 @@ export class InRoomRecorder {
     this.run++;
     const { stream, context } = this;
     this.dropSocket();
+    this.clearGiveUp();
     if (this.heartbeat) clearInterval(this.heartbeat);
     this.heartbeat = null;
     this.stream = null;

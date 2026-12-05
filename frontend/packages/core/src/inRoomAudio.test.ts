@@ -100,9 +100,9 @@ describe('PcmChunker', () => {
       [1, 2, 3, 4],
       [5, 6, 7, 8],
     ]);
-    expect(chunker.push(new Float32Array([10, 11, 12])).map((c) => Array.from(c))).toEqual([
-      [9, 10, 11, 12],
-    ]);
+    expect(
+      chunker.push(new Float32Array([10, 11, 12])).map((c) => Array.from(c))
+    ).toEqual([[9, 10, 11, 12]]);
   });
 
   it('hands out a new buffer for every frame', () => {
@@ -135,9 +135,9 @@ describe('levels', () => {
 
 describe('inRoomAudioWsUrl', () => {
   it('builds the audio socket URL beside the events socket', () => {
-    expect(inRoomAudioWsUrl('ws://localhost:8000/ws', 'abc', 'me@example.com')).toBe(
-      'ws://localhost:8000/ws/sessions/abc/audio?token=me%40example.com'
-    );
+    expect(
+      inRoomAudioWsUrl('ws://localhost:8000/ws', 'abc', 'me@example.com')
+    ).toBe('ws://localhost:8000/ws/sessions/abc/audio?token=me%40example.com');
   });
 
   it('tolerates a trailing slash and a missing token', () => {

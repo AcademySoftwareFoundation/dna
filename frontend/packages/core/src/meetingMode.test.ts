@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { resolveMeetingMode, type TranscriptionCapabilities } from './meetingMode';
+import {
+  resolveMeetingMode,
+  type TranscriptionCapabilities,
+} from './meetingMode';
 
 const VC_ONLY: TranscriptionCapabilities = {
   meeting_modes: ['video_conference'],

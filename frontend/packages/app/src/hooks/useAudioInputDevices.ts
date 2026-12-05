@@ -49,7 +49,9 @@ function readStoredDevice(): string {
  * Pass `enabled: false` to leave the media APIs untouched (video conference
  * mode never asks about microphones).
  */
-export function useAudioInputDevices(enabled: boolean): UseAudioInputDevicesResult {
+export function useAudioInputDevices(
+  enabled: boolean
+): UseAudioInputDevicesResult {
   const [status, setStatus] = useState<AudioInputStatus>('loading');
   const [devices, setDevices] = useState<AudioInputDevice[]>([]);
   const [selectedId, setSelectedId] = useState(readStoredDevice);

@@ -49,7 +49,9 @@ export class PcmResampler {
 
   private downsample(input: Float32Array): Float32Array {
     const ratio = this.ratio;
-    const out = new Float32Array(Math.ceil((this.filled + input.length) / ratio));
+    const out = new Float32Array(
+      Math.ceil((this.filled + input.length) / ratio)
+    );
     let n = 0;
     let acc = this.acc;
     let filled = this.filled;
@@ -112,7 +114,10 @@ export class PcmChunker {
     const chunks: Float32Array[] = [];
     let offset = 0;
     while (offset < samples.length) {
-      const take = Math.min(this.chunkSamples - this.length, samples.length - offset);
+      const take = Math.min(
+        this.chunkSamples - this.length,
+        samples.length - offset
+      );
       this.buffer.set(samples.subarray(offset, offset + take), this.length);
       this.length += take;
       offset += take;
