@@ -69,6 +69,10 @@ PARAM_DESCRIPTIONS: dict[str, str] = {
     ),
     "version_id": _OPAQUE_ID.format(what="Version")
     + " Draft-note routes also accept `-1`, the playlist-level scratch note.",
+    "segment_id": (
+        "The transcriber's stable segment id, as returned in the segment's "
+        "`segment_id` field (e.g. `9b914779:speaker-1:72`). URL-encode it."
+    ),
     "shot_id": _OPAQUE_ID.format(what="Shot"),
     "asset_id": _OPAQUE_ID.format(what="Asset"),
     "task_id": _OPAQUE_ID.format(what="Task"),

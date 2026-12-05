@@ -15,3 +15,5 @@ class EventType(str, Enum):
     TRANSCRIPTION_ERROR = "transcription.error"
     BOT_STATUS_CHANGED = "bot.status_changed"
     SESSION_IN_REVIEW_CHANGED = "session.in_review_changed"
+    SEGMENT_UPDATED = "segment.updated"
+    SPEAKERS_RENAMED = "speakers.renamed"

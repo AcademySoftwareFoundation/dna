@@ -9,7 +9,7 @@ Backend operates as a passthrough for Vexa's transcript stream:
 """
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -41,6 +41,13 @@ class StoredSegmentCreate(BaseModel):
     vexa_updated_at: Optional[str] = Field(
         default=None, description="Vexa's updated_at timestamp"
     )
+
+
+class SegmentOriginal(BaseModel):
+    """What the transcriber produced for a segment a user has since edited."""
+
+    text: Optional[str] = Field(default=None, description="Transcriber's text")
+    speaker: Optional[str] = Field(default=None, description="Transcriber's speaker")
 
 
 class StoredSegment(BaseModel):
@@ -84,5 +91,88 @@ class StoredSegment(BaseModel):
     absolute_start_time: str
     absolute_end_time: str
     vexa_updated_at: Optional[str] = None
+    original: Optional[SegmentOriginal] = Field(
+        default=None,
+        description=(
+            "The transcriber's text and speaker, kept while the segment "
+            "carries a user edit so it can be reverted"
+        ),
+    )
+    edited_at: Optional[datetime] = Field(
+        default=None,
+        description="When a user last edited this segment; null if unedited",
+    )
+    edited_by: Optional[str] = Field(
+        default=None, description="Email of the user who last edited this segment"
+    )
+    speaker_source: Optional[Literal["rule", "exempt"]] = Field(
+        default=None,
+        description=(
+            "`rule`: the speaker was set by a session speaker rename rule. "
+            "`exempt`: a user reverted a rule-renamed segment, so rules skip "
+            "it from then on. Null otherwise."
+        ),
+    )
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+
+
+class StoredSegmentEdit(BaseModel):
+    """A user's correction to a stored segment. Omitted fields are left alone."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"text": "Alex, can you take the edge on 1042?"}]
+        }
+    )
+
+    text: Optional[str] = Field(default=None, description="Corrected transcript text")
+    speaker: Optional[str] = Field(default=None, description="Corrected speaker name")
+
+
+class SpeakerRename(BaseModel):
+    """A session rule renaming one transcriber attribution everywhere."""
+
+    original: str = Field(
+        description="The transcriber's speaker attribution, e.g. 'Speaker 1'"
+    )
+    name: str = Field(description="The name to show instead")
+    created_by: Optional[str] = Field(
+        default=None, description="Email of the user who created the rule"
+    )
+
+
+class SpeakerRenameRequest(BaseModel):
+    """Rename a speaker on every segment that the transcriber attributed to them."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"original": "Speaker 1", "name": "Sam Reviewer"}]
+        }
+    )
+
+    original: str = Field(
+        description="The transcriber's speaker attribution to match, e.g. 'Speaker 1'"
+    )
+    name: str = Field(
+        description=(
+            "The name to show instead. Send the same value as `original` to "
+            "remove the rule and restore the transcriber's attribution."
+        )
+    )
+
+
+class SpeakerRenameResponse(BaseModel):
+    """Result of applying a speaker rename."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"updated": 37, "playlist_ids": ["45", "46"], "sessions": 1}]
+        }
+    )
+
+    updated: int = Field(description="Stored segments changed")
+    playlist_ids: list[str] = Field(description="Playlists the rename covered")
+    sessions: int = Field(
+        description="Sessions the rule was saved on, for segments still to come"
+    )

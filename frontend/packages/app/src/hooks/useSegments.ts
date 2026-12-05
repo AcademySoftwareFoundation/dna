@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   StoredSegment,
   type DNAEvent,
+  type SegmentUpdatedEventPayload,
+  type SpeakersRenamedEventPayload,
   type TranscriptEventPayload,
 } from '@dna/core';
 import {
@@ -24,6 +26,18 @@ export interface UseSegmentsResult {
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
+  /** Save a correction to a segment's text and/or speaker. */
+  editSegment: (
+    segmentId: string,
+    changes: { text?: string; speaker?: string }
+  ) => Promise<void>;
+  /** Restore a segment's original text and speaker. */
+  revertSegment: (segmentId: string) => Promise<void>;
+  /**
+   * Rename every segment the transcriber attributed to `original`, across the
+   * session and for segments still to come. `name === original` undoes it.
+   */
+  renameSpeaker: (original: string, name: string) => Promise<void>;
 }
 
 /**
@@ -146,7 +160,106 @@ export function useSegments({
     enabled: isEnabled,
   });
 
+  // Edits and reverts go through the manager like any confirmed segment, so
+  // they replace the entry by `segment_id` and survive later transcript ticks.
+  const applySegment = useCallback(
+    (segment: StoredSegment) => {
+      if (
+        segment.playlist_id !== playlistId ||
+        segment.version_id !== versionId
+      ) {
+        return;
+      }
+      const next = mergeConfirmed([segment]);
+      setLiveSegments(next);
+      queryClient.setQueryData<StoredSegment[]>(queryKey, next);
+    },
+    [mergeConfirmed, queryClient, queryKey, playlistId, versionId]
+  );
+
+  const handleSegmentUpdated = useCallback(
+    (event: DNAEvent<SegmentUpdatedEventPayload>) => {
+      applySegment(event.payload.segment as unknown as StoredSegment);
+    },
+    [applySegment]
+  );
+
+  useEventSubscription<SegmentUpdatedEventPayload>(
+    'segment.updated',
+    handleSegmentUpdated,
+    { enabled: isEnabled }
+  );
+
+  const editSegment = useCallback(
+    async (segmentId: string, changes: { text?: string; speaker?: string }) => {
+      if (playlistId == null || versionId == null) return;
+      applySegment(
+        await apiHandler.editSegment({
+          playlistId,
+          versionId,
+          segmentId,
+          ...changes,
+        })
+      );
+    },
+    [applySegment, playlistId, versionId]
+  );
+
+  const revertSegment = useCallback(
+    async (segmentId: string) => {
+      if (playlistId == null || versionId == null) return;
+      applySegment(
+        await apiHandler.revertSegment({ playlistId, versionId, segmentId })
+      );
+    },
+    [applySegment, playlistId, versionId]
+  );
+
+  // A session-wide rename touches many segments at once, so reload them all.
+  // The manager is rebuilt because its live (pending) text is keyed by
+  // speaker name and would otherwise linger under the old name.
+  const reload = useCallback(async () => {
+    if (playlistId == null || versionId == null) return;
+    const key = `${playlistId}:${versionId}`;
+    const rest = await apiHandler.getSegmentsForVersion({
+      playlistId,
+      versionId,
+    });
+    if (activeKeyRef.current !== key) return;
+    managerRef.current!.clear();
+    const next = mergeConfirmed(rest);
+    setLiveSegments(next);
+    queryClient.setQueryData<StoredSegment[]>(queryKey, next);
+  }, [mergeConfirmed, queryClient, queryKey, playlistId, versionId]);
+
+  const handleSpeakersRenamed = useCallback(
+    (event: DNAEvent<SpeakersRenamedEventPayload>) => {
+      if (playlistId == null) return;
+      if (!event.payload.playlist_ids.includes(playlistId)) return;
+      void reload().catch(() => undefined);
+    },
+    [reload, playlistId]
+  );
+
+  useEventSubscription<SpeakersRenamedEventPayload>(
+    'speakers.renamed',
+    handleSpeakersRenamed,
+    { enabled: isEnabled }
+  );
+
+  const renameSpeaker = useCallback(
+    async (original: string, name: string) => {
+      if (playlistId == null) return;
+      await apiHandler.renameSpeaker({ playlistId, original, name });
+      await reload();
+    },
+    [reload, playlistId]
+  );
+
   return {
+    renameSpeaker,
+    editSegment,
+    revertSegment,
     segments: liveSegments ?? data ?? [],
     isLoading,
     isError,
