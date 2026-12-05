@@ -332,6 +332,40 @@ class TranscriptionService:
             str(playlist_id), speaker, confirmed, pending, ts
         )
 
+    async def relabel_segments(
+        self,
+        session_id: str,
+        playlist_id: str,
+        version_id: str,
+        segments: list[dict[str, Any]],
+    ) -> int:
+        """Store and broadcast corrected speakers for segments already stored.
+
+        Used when a transcriber changes its mind about who spoke. The segments
+        go back to the version they were first stored under, which may no
+        longer be the session's in-review version. Pause does not apply: this
+        corrects what is already in the transcript rather than adding to it.
+        User edits and rename rules are honoured as for any transcriber
+        update.
+        """
+        if self.storage_provider is None or self.event_publisher is None:
+            logger.error("Providers not initialized")
+            return 0
+        dna_session = await self.storage_provider.get_session(str(session_id))
+        return await self._store_and_broadcast(
+            playlist_id=playlist_id,
+            version_id=version_id,
+            resumed_at=None,
+            # No frame speaker: clients key live (pending) text by it, and a
+            # correction must not disturb the text in progress.
+            speaker=None,
+            confirmed=segments,
+            pending=[],
+            ts=datetime.now(timezone.utc).isoformat(),
+            session_id=str(session_id),
+            speaker_renames=getattr(dna_session, "speaker_renames", None),
+        )
+
     async def _store_extension_by_playlist(
         self,
         playlist_id: str,

@@ -44,6 +44,10 @@ RUN if [ "${WHISPERLIVE_SPEAKER_DETECTION}" = "true" ]; then \
         && python -c "from pyannote.audio import Model; Model.from_pretrained('${WHISPERLIVE_SPEAKER_MODEL}')"; \
     fi
 
-EXPOSE 9090
+# Voice embedding service used by DNA's own speaker detection (see
+# speaker_embed_server.py). Started as a second container from this image.
+COPY speaker_embed_server.py /app/speaker_embed_server.py
+
+EXPOSE 9090 9100
 
 CMD ["python", "run_server.py", "--port", "9090", "--backend", "faster_whisper"]

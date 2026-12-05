@@ -245,7 +245,10 @@ frames, exactly as for a meeting bot. Completed segments carry `Speaker 1`,
 `Speaker 2`, and so on when speaker detection is on
 (`DNA_IN_ROOM_SPEAKER_DETECTION`); text still in progress, and every segment
 when detection is off or unavailable, carries `Speaker`. The labels separate
-voices within one recording and do not identify anyone.
+voices within one recording and do not identify anyone. DNA revisits its
+labels as it hears more: a segment whose speaker changed arrives again as a
+`transcript` frame with the same `segment_id`, the new `speaker`, and a null
+frame-level `speaker`.
 The audio itself is transcribed and discarded; DNA does not store it.
 Pausing transcription on the session discards incoming segments while paused.
 

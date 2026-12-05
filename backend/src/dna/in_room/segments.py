@@ -142,6 +142,15 @@ class SegmentMapper:
         self._last_pending_text = pending_text
         return confirmed, pending
 
+    def assign_speaker(self, segment_id: str, speaker: str) -> None:
+        """Record a speaker decided outside the mapper for an emitted segment.
+
+        A later rewording of the segment then keeps that speaker.
+        """
+        emitted = self._emitted.get(segment_id)
+        if emitted is not None:
+            self._emitted[segment_id] = (emitted[0], speaker)
+
     def flush(self) -> list[dict[str, Any]]:
         """Promote whatever is still in progress to confirmed.
 

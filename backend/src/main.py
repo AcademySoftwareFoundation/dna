@@ -44,11 +44,14 @@ from dna.in_room import (
     IN_ROOM_SPEAKER,
     InRoomRelay,
     InRoomRelayError,
+    SpeakerEmbedder,
     build_hotwords,
+    speaker_embedding_url,
 )
 from dna.llm_providers.llm_provider_base import LLMProviderBase, get_llm_provider
 from dna.meeting_mode import (
     get_transcription_capabilities,
+    in_room_speaker_detection_enabled,
     in_room_transcription_enabled,
 )
 from dna.models import (
@@ -3181,6 +3184,14 @@ async def _in_room_send(websocket: WebSocket, message: dict) -> None:
         pass
 
 
+def _in_room_embedder() -> SpeakerEmbedder | None:
+    """Voice embedding client, when speaker detection is on and one is configured."""
+    url = speaker_embedding_url()
+    if url is None or not in_room_speaker_detection_enabled():
+        return None
+    return SpeakerEmbedder(url)
+
+
 async def _in_room_hotwords(storage: Any, project_id: str | None) -> str | None:
     """Glossary terms for the transcriber, read once when a recording starts.
 
@@ -3278,7 +3289,23 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
 
     service = get_transcription_service()
 
+    # Where each segment was stored, so a later speaker correction goes back
+    # to the same version even after the review has moved on to another.
+    stored_under: dict[str, tuple[str, str]] = {}
+
     async def on_transcript(confirmed: list, pending: list) -> None:
+        if confirmed:
+            current = await storage.get_session(session_id)
+            if (
+                current
+                and current.in_review_playlist_id
+                and current.in_review_version_id
+            ):
+                for seg in confirmed:
+                    stored_under.setdefault(
+                        seg["segment_id"],
+                        (current.in_review_playlist_id, current.in_review_version_id),
+                    )
         # Same path as extension frames, so pause/resume, rename rules and
         # edit protection apply unchanged.
         await service.ingest_extension_transcript(
@@ -3290,6 +3317,15 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
                 "ts": datetime.now(timezone.utc).isoformat(),
             }
         )
+
+    async def on_relabel(segments: list) -> None:
+        by_version: dict[tuple[str, str], list] = {}
+        for seg in segments:
+            location = stored_under.get(seg["segment_id"])
+            if location is not None:
+                by_version.setdefault(location, []).append(seg)
+        for (playlist_id, version_id), group in by_version.items():
+            await service.relabel_segments(session_id, playlist_id, version_id, group)
 
     async def on_status(message: dict) -> None:
         await _in_room_send(websocket, message)
@@ -3306,6 +3342,8 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
         language=language,
         hotwords=await _in_room_hotwords(storage, dna_session.project_id),
         max_speakers=max_speakers,
+        embedder=_in_room_embedder(),
+        on_relabel=on_relabel,
     )
 
     previous = _in_room_streams.get(session_id)

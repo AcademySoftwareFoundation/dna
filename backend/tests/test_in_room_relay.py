@@ -571,3 +571,200 @@ class TestInRoomRelay:
         await relay.start()
         assert "max_speakers" not in wl.options
         await relay.stop()
+
+
+class FakeEmbedder:
+    """Embeds a chunk as a fixed voice chosen by the chunk's first byte."""
+
+    def __init__(self, voices, available=True):
+        self.voices = voices
+        self.is_available = available
+        self.requests: list[bytes] = []
+        self.closed = False
+
+    async def available(self):
+        return self.is_available
+
+    async def embed(self, pcm):
+        self.requests.append(pcm)
+        return self.voices.get(pcm[:1])
+
+    async def close(self):
+        self.closed = True
+
+
+def _audio(marker: bytes, seconds: float) -> bytes:
+    return marker * int(seconds * 16000 * 4)
+
+
+class TestInRoomRelayOwnSpeakerDetection:
+    VOICES = {b"\x01": [1.0, 0.0, 0.0], b"\x02": [0.0, 1.0, 0.0]}
+
+    def _relay(self, h, embedder, **kwargs):
+        self.relabels: list[list[dict]] = []
+
+        async def on_relabel(segments):
+            self.relabels.append(segments)
+
+        return h.relay(
+            speaker_detection=True, embedder=embedder, on_relabel=on_relabel, **kwargs
+        )
+
+    async def test_segments_are_labelled_from_their_own_audio(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        embedder = FakeEmbedder(self.VOICES)
+        relay = self._relay(h, embedder)
+
+        await relay.start()
+        # DNA decides, so WhisperLive is not asked to.
+        assert "enable_diarization" not in wl.options
+
+        relay.feed(_audio(b"\x01", 3))
+        relay.feed(_audio(b"\x02", 3))
+        await _until(lambda: len(wl.audio) == 2)
+        wl.push(
+            segments=[
+                _seg(0, 3, "Lighting works.", completed=True),
+                _seg(3, 6, "Rim is hot.", completed=True),
+            ]
+        )
+        await _until(lambda: len(h.frames) == 1)
+        assert [s["speaker"] for s in h.frames[0][0]] == ["Speaker 1", "Speaker 2"]
+        # Each request was exactly that segment's three seconds of audio.
+        assert embedder.requests == [_audio(b"\x01", 3), _audio(b"\x02", 3)]
+
+        await relay.stop()
+        assert embedder.closed is True
+
+    async def test_a_reworded_segment_is_not_embedded_again(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        embedder = FakeEmbedder(self.VOICES)
+        relay = self._relay(h, embedder)
+        await relay.start()
+        relay.feed(_audio(b"\x01", 3))
+        await _until(lambda: len(wl.audio) == 1)
+
+        wl.push(segments=[_seg(0, 3, "Looks god.", completed=True)])
+        await _until(lambda: len(h.frames) == 1)
+        wl.push(segments=[_seg(0, 3, "Looks good.", completed=True)])
+        await _until(lambda: len(h.frames) == 2)
+
+        assert h.frames[1][0][0]["speaker"] == "Speaker 1"
+        assert len(embedder.requests) == 1
+        await relay.stop()
+
+    async def test_text_cut_off_by_stop_is_labelled_too(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = self._relay(h, FakeEmbedder(self.VOICES))
+        await relay.start()
+        relay.feed(_audio(b"\x01", 3))
+        relay.feed(_audio(b"\x02", 3))
+        await _until(lambda: len(wl.audio) == 2)
+        wl.push(
+            segments=[
+                _seg(0, 3, "First.", completed=True),
+                _seg(3, 6, "and good luck with that"),
+            ]
+        )
+        await _until(lambda: len(h.frames) == 1)
+
+        await relay.stop()
+        final = h.frames[-1][0]
+        assert [(s["text"], s["speaker"]) for s in final] == [
+            ("and good luck with that", "Speaker 2")
+        ]
+
+    async def test_corrected_labels_are_sent_to_on_relabel(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = self._relay(h, FakeEmbedder(self.VOICES))
+        await relay.start()
+        # One second: too short to found a speaker, so it waits unlabelled.
+        relay.feed(_audio(b"\x01", 1))
+        relay.feed(_audio(b"\x01", 3))
+        await _until(lambda: len(wl.audio) == 2)
+        wl.push(segments=[_seg(0, 1, "Okay.", completed=True)])
+        await _until(lambda: len(h.frames) == 1)
+        assert h.frames[0][0][0]["speaker"] == "Speaker"
+
+        wl.push(segments=[_seg(1, 4, "Let's look at the shot.", completed=True)])
+        await _until(lambda: len(h.frames) == 2)
+        await relay.stop()
+
+        corrected = [s for batch in self.relabels for s in batch]
+        assert [(s["text"], s["speaker"]) for s in corrected] == [
+            ("Okay.", "Speaker 1")
+        ]
+        # The correction is the same segment, not a new one.
+        assert corrected[0]["segment_id"] == h.frames[0][0][0]["segment_id"]
+
+    async def test_speakers_are_remembered_across_a_reconnect(self):
+        first, second = FakeWhisperLive(), FakeWhisperLive()
+        h = Harness([first, second])
+        relay = self._relay(h, FakeEmbedder(self.VOICES))
+        await relay.start()
+        relay.feed(_audio(b"\x01", 3))
+        await _until(lambda: len(first.audio) == 1)
+        first.push(segments=[_seg(0, 3, "One.", completed=True)])
+        await _until(lambda: len(h.frames) == 1)
+        first.push(message="DISCONNECT")
+
+        await _until(lambda: len(h.opened) == 2)
+        relay.feed(_audio(b"\x01", 3))
+        await _until(lambda: len(second.audio) == 1)
+        second.push(segments=[_seg(0, 3, "Two.", completed=True)])
+        await _until(lambda: len(h.frames) == 2)
+
+        # Same voice, same number: DNA kept the voices, unlike WhisperLive.
+        assert h.frames[1][0][0]["speaker"] == "Speaker 1"
+        await relay.stop()
+
+    async def test_falls_back_to_whisperlive_labels_without_the_service(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        embedder = FakeEmbedder(self.VOICES, available=False)
+        relay = self._relay(h, embedder)
+        await relay.start()
+        assert wl.options["enable_diarization"] is True
+
+        relay.feed(_audio(b"\x01", 3))
+        await _until(lambda: len(wl.audio) == 1)
+        wl.push(segments=[_seg(0, 3, "One.", completed=True, speaker="SPEAKER_00")])
+        await _until(lambda: len(h.frames) == 1)
+        assert h.frames[0][0][0]["speaker"] == "Speaker 1"
+        assert embedder.requests == []
+        await relay.stop()
+
+    async def test_a_failed_embedding_does_not_hold_up_the_transcript(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = self._relay(h, FakeEmbedder({}))  # every embed returns None
+        await relay.start()
+        relay.feed(_audio(b"\x01", 3))
+        await _until(lambda: len(wl.audio) == 1)
+        wl.push(segments=[_seg(0, 3, "One.", completed=True)])
+        await _until(lambda: len(h.frames) == 1)
+        assert h.frames[0][0][0]["speaker"] == "Speaker"
+        await relay.stop()
+
+    async def test_the_speaker_count_reaches_the_tracker(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = self._relay(h, FakeEmbedder(self.VOICES), max_speakers=1)
+        await relay.start()
+        assert "max_speakers" not in wl.options
+        relay.feed(_audio(b"\x01", 3))
+        relay.feed(_audio(b"\x02", 3))
+        await _until(lambda: len(wl.audio) == 2)
+        wl.push(
+            segments=[
+                _seg(0, 3, "One.", completed=True),
+                _seg(3, 6, "Two.", completed=True),
+            ]
+        )
+        await _until(lambda: len(h.frames) == 1)
+        assert [s["speaker"] for s in h.frames[0][0]] == ["Speaker 1", "Speaker 1"]
+        await relay.stop()

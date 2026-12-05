@@ -1598,11 +1598,13 @@ so that reviews do not have to be recorded.
 | `WHISPERLIVE_MODEL` | `small` | Whisper model requested for in-room audio. |
 | `WHISPERLIVE_API_KEY` | unset | Bearer key, for a WhisperLive server started with `--api_key`. |
 | `DNA_IN_ROOM_SPEAKER_DETECTION` | `true` | Ask WhisperLive to tell voices apart. `false` labels every segment `Speaker`. |
-| `DNA_IN_ROOM_SPEAKER_THRESHOLD` | unset (WhisperLive's 0.55) | How alike two voices must be, 0 to 1, to count as one speaker. Lower it if one person is split into several speakers; raise it if different people are merged. |
+| `DNA_IN_ROOM_SPEAKER_THRESHOLD` | unset (0.45) | How alike two voices must be, 0 to 1, to count as one speaker. Lower it if one person is split into several speakers; raise it if different people are merged. |
+| `SPEAKER_EMBEDDING_URL` | `http://speaker-embedding:9100` | Voice embedding service used by DNA's own speaker detection. `off` (or unreachable) falls back to WhisperLive's built-in labels. |
 
 `./bootstrap.sh` sets the first three and speaker detection under **In-room transcription** (first-time
 setup and the settings menu). When `WHISPERLIVE_URL` is the bundled
-`ws://whisperlive:9090`, bootstrap adds `docker-compose.whisperlive.yml` to
+`ws://whisperlive:9090`, bootstrap adds `docker-compose.whisperlive.yml` (and
+`docker-compose.speaker-embedding.yml` when speaker detection is on) to
 the stack; any other URL is treated as an external server and no local
 container is started.
 
@@ -1630,30 +1632,58 @@ getUserMedia(deviceId)
 | `in_room_audio_ingest` | `backend/src/main.py` | The audio WebSocket: auth, start handshake, one recording per session. Protocol in `dna-docs/api/realtime.mdx`. |
 | `InRoomRelay` | `backend/src/dna/in_room/relay.py` | One WhisperLive connection per recording, fed from a bounded queue so a slow transcriber never blocks capture. Reconnects when WhisperLive drops the connection and drains late results on Stop. |
 | `SegmentMapper` | `backend/src/dna/in_room/segments.py` | WhisperLive result window → DNA `confirmed` / `pending`. Stores each completed segment once and promotes the sentence in progress when the stream ends. |
-| `SpeakerLabeler` | `backend/src/dna/in_room/segments.py` | WhisperLive's per-connection voice labels → `Speaker 1`, `Speaker 2`, ... for the recording. |
+| `SpeakerTracker` | `backend/src/dna/in_room/speakers.py` | Groups segment embeddings into speakers and revisits earlier labels. Pure logic, no I/O. |
+| `AudioWindow` | `backend/src/dna/in_room/audio_window.py` | The last two minutes of sent audio, in memory, so a completed segment's audio can be embedded. |
+| `SpeakerEmbedder` | `backend/src/dna/in_room/embedding.py` | HTTP client for the embedding service. Failures return nothing rather than raising. |
+| `speaker_embed_server.py` | `backend/docker/whisperlive/` | The embedding service: `POST /embed` (float32 PCM in, vector out) and `GET /health`. |
+| `SpeakerLabeler` | `backend/src/dna/in_room/segments.py` | Fallback mode only: WhisperLive's per-connection voice labels → `Speaker 1`, `Speaker 2`, ... |
 | `build_hotwords` | `backend/src/dna/in_room/hotwords.py` | Project and global glossary text → the comma-separated terms sent to WhisperLive. |
 
 Segments enter `_store_and_broadcast` through the same call the browser
 extension uses, so pause/resume, speaker rename rules and edit protection
 behave as they do for every other source.
 
-**Speaker detection.** The relay sends `enable_diarization` when it connects.
-WhisperLive then computes a voice embedding for each completed segment and
-matches it against the voices heard so far on that connection, creating a new
-speaker when none is close enough. Those embeddings exist only in
-WhisperLive's memory and are dropped when the connection ends; DNA receives
-labels, never voice data, and nobody is enrolled or identified. Users can
-give a label a real name with the existing speaker rename.
+**Speaker detection.** DNA decides who is speaking itself. WhisperLive
+transcribes; a small voice embedding service (`speaker-embedding`, started
+from the WhisperLive image by `docker-compose.speaker-embedding.yml`) turns a
+segment's audio into a vector; and `SpeakerTracker` in the backend groups
+those vectors into `Speaker 1`, `Speaker 2`, and so on.
 
-Two things keep the labels usable when detection gets it wrong:
+1. The relay keeps the last two minutes of the audio it sent, in memory
+   (`AudioWindow`).
+2. When WhisperLive completes a segment, the relay cuts that segment's audio
+   out of the window, has it embedded, and asks the tracker for a label.
+3. Every few segments, and at Stop, the tracker goes back over all its
+   labels (`refine`). Segments whose label changed are stored and broadcast
+   again with the new speaker, under the version they were first stored in.
+
+The rules the tracker applies:
+
+- A segment must be at least 2 seconds long to start a new speaker. A short
+  line that matches nobody stays `Speaker` until it can be placed, instead of
+  becoming a phantom speaker.
+- Segments under 1.5 seconds are labelled from the known voices but never
+  shape them.
+- `refine` merges speakers whose voices turn out to be the same, folds in a
+  speaker heard only once and briefly if it is near another, moves segments
+  that now sit closer to a different speaker, and enforces the number of
+  people when the user gave one.
+- Speaker numbers are never reused or renumbered, so a rename a user made
+  keeps pointing at the same voice. After a merge a number can be missing.
+- Text cut off by Stop is embedded and labelled like any other segment.
+- The voices are remembered across a relay reconnect.
+
+Corrections go through `TranscriptionService.relabel_segments`, which treats
+them as a transcriber update: a segment a user edited keeps the edit, and
+rename rules apply to the new label.
+
+Two things let a user help when detection still gets it wrong:
 
 - **Number of people.** The in-room panel asks "People speaking" (shown when
   `GET /transcription/capabilities` reports `in_room_speaker_detection`) and
-  sends it as `max_speakers` in the start message. WhisperLive then creates at
-  most that many speakers and gives later segments to the closest one, which
-  stops a single person being split into "Speaker 3" and "Speaker 4" by short
-  or unusual segments. The first voices heard fill the slots, so it works
-  best when everyone speaks a full sentence early on.
+  sends it as `max_speakers` in the start message. No more than that many
+  speakers are created; later segments go to the closest one, and `refine`
+  merges the closest pair if there are ever too many.
 - **Merging by hand.** In transcript edit mode, the menu beside a segment's
   speaker field lists the other speakers in the transcript. Choosing one and
   then **Apply to all** folds every segment of the mistaken speaker into the
@@ -1661,20 +1691,22 @@ Two things keep the labels usable when detection gets it wrong:
   carries along the speakers merged into it (`POST
   /transcription/speaker-renames/{playlist_id}`).
 
-What to expect:
+**Privacy.** The audio window, the embeddings and the tracker exist only in
+memory for the length of the recording and are dropped at Stop. The
+embedding service receives a segment's audio, returns the vector and keeps
+neither; it writes no request log. Nothing identifies a person: the result is
+a number per voice within one recording.
 
-- A segment gets one speaker. Two people talking within one segment are not
-  split.
-- A segment too short to compare (under about 0.3 s) takes the previous
-  segment's speaker.
-- Text still in progress is shown as `Speaker` and gains its number when the
-  segment completes. Text cut off by Stop stays `Speaker`.
-- After a relay reconnect WhisperLive has forgotten the voices, so numbering
-  carries on from the next free number instead of reusing earlier labels.
-- It needs `pyannote.audio` on the WhisperLive server. The bundled image
-  installs it and downloads the voice model at build time
-  (`WHISPERLIVE_SPEAKER_DETECTION=false` as a build argument leaves it out).
-  A server without it ignores the request and every segment stays `Speaker`.
+**Without the embedding service** (an external WhisperLive server, or
+`SPEAKER_EMBEDDING_URL=off`), the relay falls back to WhisperLive's built-in
+diarization by sending `enable_diarization`. That labels each segment once
+and never revisits it, creates speakers from short segments, forgets the
+voices on reconnect, and leaves text cut off by Stop as `Speaker`. It needs
+`pyannote.audio` on that server; without it every segment stays `Speaker`.
+
+In both modes a segment gets one speaker: two people talking within one
+segment are not split, and text still in progress shows as `Speaker` until
+its segment completes.
 
 **Glossary terms.** When a recording starts, the endpoint reads the session
 project's glossary and the global glossary, keeps only the terms (the text

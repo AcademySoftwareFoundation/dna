@@ -21,7 +21,10 @@ from typing import Any
 
 import websockets
 
+from dna.in_room.audio_window import SAMPLE_RATE, AudioWindow
+from dna.in_room.embedding import SpeakerEmbedder
 from dna.in_room.segments import SegmentMapper, SpeakerLabeler
+from dna.in_room.speakers import SpeakerTracker
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +32,14 @@ TranscriptCallback = Callable[
     [list[dict[str, Any]], list[dict[str, Any]]], Awaitable[None]
 ]
 StatusCallback = Callable[[dict[str, Any]], Awaitable[None]]
+RelabelCallback = Callable[[list[dict[str, Any]]], Awaitable[None]]
+
+# Earlier speaker labels are reconsidered after this many new segments, and
+# once more when the recording ends.
+REFINE_EVERY_SEGMENTS = 3
+
+# Shorter than this there is too little voice to embed.
+MIN_EMBED_SECONDS = 0.5
 
 # 100 ms chunks, so this is about 30 s of audio held while WhisperLive is slow
 # or reconnecting. Beyond that the oldest audio is dropped: capture must never
@@ -97,6 +108,13 @@ class InRoomRelay:
     ``feed`` never blocks. Audio is queued and a background task forwards it,
     reconnecting when WhisperLive drops the connection; segments already
     transcribed are kept and timestamps restart from the reconnect time.
+
+    Speakers are told apart in one of two ways. With an ``embedder`` that is
+    reachable, DNA decides itself: each completed segment's audio is embedded
+    and a ``SpeakerTracker`` groups the embeddings, revisiting earlier labels
+    as it learns the voices (corrections go to ``on_relabel``). Otherwise
+    WhisperLive's built-in diarization is requested and its labels are used
+    as they come.
     """
 
     def __init__(
@@ -109,6 +127,8 @@ class InRoomRelay:
         connect: Callable[..., Awaitable[Any]] | None = None,
         hotwords: str | None = None,
         max_speakers: int | None = None,
+        embedder: SpeakerEmbedder | None = None,
+        on_relabel: RelabelCallback | None = None,
     ) -> None:
         self.session_id = session_id
         self.language = language or None
@@ -119,6 +139,14 @@ class InRoomRelay:
         self.max_speakers = max_speakers
         self.config = config or WhisperLiveConfig()
         self._labeler = SpeakerLabeler() if self.config.speaker_detection else None
+        self._embedder = embedder
+        self._on_relabel = on_relabel
+        self._tracker: SpeakerTracker | None = None
+        self._window: AudioWindow | None = None
+        # Segments the tracker has labelled, kept so a corrected label can be
+        # sent again with the rest of the segment unchanged.
+        self._labelled: dict[str, dict[str, Any]] = {}
+        self._since_refine = 0
         self.dropped_chunks = 0
         self._on_transcript = on_transcript
         self._on_status = on_status
@@ -136,6 +164,15 @@ class InRoomRelay:
 
         Raises ``InRoomRelayError`` if it cannot be reached or refuses.
         """
+        if (
+            self.config.speaker_detection
+            and self._embedder is not None
+            and await self._embedder.available()
+        ):
+            self._tracker = SpeakerTracker(
+                self.config.speaker_threshold, self.max_speakers
+            )
+            self._labeler = None
         self._ready = asyncio.get_running_loop().create_future()
         self._task = asyncio.create_task(self._run())
         try:
@@ -179,6 +216,11 @@ class InRoomRelay:
             except (asyncio.CancelledError, Exception):
                 pass
         await self._flush()
+        self._window = None
+        self._labelled.clear()
+        self._tracker = None
+        if self._embedder is not None:
+            await self._embedder.close()
         if self.dropped_chunks:
             logger.warning(
                 "In-room session %s dropped %d audio chunk(s) while the "
@@ -207,9 +249,11 @@ class InRoomRelay:
         promoted = mapper.flush()
         if promoted:
             try:
+                await self._label(mapper, promoted)
                 await self._on_transcript(promoted, [])
             except Exception:
                 logger.exception("Failed to store final in-room segments")
+        await self._refine(mapper)
 
     def _fail_start(self, error: InRoomRelayError) -> bool:
         """Report a failure to ``start`` if it is still waiting. True if it was."""
@@ -297,7 +341,7 @@ class InRoomRelay:
         }
         if self.hotwords:
             options["hotwords"] = self.hotwords
-        if self.config.speaker_detection:
+        if self._labeler is not None:
             options["enable_diarization"] = True
             if self.config.speaker_threshold is not None:
                 options["diarization_threshold"] = self.config.speaker_threshold
@@ -312,7 +356,12 @@ class InRoomRelay:
         chunk = await self._queue.get()
         self._mapper = SegmentMapper(uid, datetime.now(timezone.utc), self._labeler)
         self._mapper.language = self.language
+        # Segment times are offsets into this connection's audio, so the
+        # window restarts with it.
+        self._window = AudioWindow() if self._tracker is not None else None
         while True:
+            if self._window is not None:
+                self._window.append(chunk)
             await ws.send(chunk)
             chunk = await self._queue.get()
 
@@ -358,4 +407,60 @@ class InRoomRelay:
                 frame = mapper.map(segments)
                 if frame is not None:
                     self._last_result_at = time.monotonic()
+                    await self._label(mapper, frame[0])
                     await self._on_transcript(*frame)
+                    if self._since_refine >= REFINE_EVERY_SEGMENTS:
+                        await self._refine(mapper)
+
+    async def _label(
+        self, mapper: SegmentMapper, confirmed: list[dict[str, Any]]
+    ) -> None:
+        """Give newly completed segments their speaker (tracker mode only)."""
+        tracker = self._tracker
+        if tracker is None:
+            return
+        for seg in confirmed:
+            segment_id = seg["segment_id"]
+            known = self._labelled.get(segment_id)
+            if known is not None:
+                # Reworded: same audio, so the same speaker.
+                seg["speaker"] = known["speaker"]
+            else:
+                seconds = max(0.0, seg["end_time"] - seg["start_time"])
+                seg["speaker"] = tracker.add(
+                    segment_id, await self._embed(seg), seconds
+                )
+                self._since_refine += 1
+            mapper.assign_speaker(segment_id, seg["speaker"])
+            self._labelled[segment_id] = dict(seg)
+
+    async def _embed(self, seg: dict[str, Any]) -> list[float] | None:
+        if self._window is None or self._embedder is None:
+            return None
+        pcm = self._window.slice(seg["start_time"], seg["end_time"])
+        if len(pcm) < MIN_EMBED_SECONDS * SAMPLE_RATE * 4:
+            return None
+        return await self._embedder.embed(pcm)
+
+    async def _refine(self, mapper: SegmentMapper | None) -> None:
+        """Reconsider earlier labels and send out the ones that changed."""
+        tracker = self._tracker
+        if tracker is None:
+            return
+        self._since_refine = 0
+        changes = tracker.refine()
+        corrected: list[dict[str, Any]] = []
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        for segment_id, speaker in changes.items():
+            known = self._labelled.get(segment_id)
+            if known is None:
+                continue
+            known.update(speaker=speaker, updated_at=now)
+            if mapper is not None:
+                mapper.assign_speaker(segment_id, speaker)
+            corrected.append(dict(known))
+        if corrected and self._on_relabel is not None:
+            try:
+                await self._on_relabel(corrected)
+            except Exception:
+                logger.exception("Failed to store corrected in-room speakers")

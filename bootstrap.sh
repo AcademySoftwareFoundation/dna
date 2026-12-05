@@ -261,6 +261,14 @@ in_room_needs_local_whisperlive() {
     [[ -z "$url" || "${url%/}" == "$WHISPERLIVE_LOCAL_URL" ]]
 }
 
+# The voice embedding service runs from the bundled WhisperLive image, so it
+# is only started alongside it, and only when speakers are being told apart.
+in_room_needs_speaker_embedding() {
+    in_room_needs_local_whisperlive || return 1
+    [[ "$(read_compose_value DNA_IN_ROOM_SPEAKER_DETECTION \
+        "$BACKEND_DIR/docker-compose.local.yml")" != "false" ]]
+}
+
 current_in_room_label() {
     if ! in_room_enabled; then
         echo "disabled"
@@ -919,7 +927,8 @@ configure_in_room_transcription() {
     if [[ "${wl_url%/}" != "$WHISPERLIVE_LOCAL_URL" ]]; then
         info "Using an external WhisperLive server; the local container will not be started."
         if [[ "$speakers" == "true" ]]; then
-            info "Speaker detection needs pyannote.audio installed on that server."
+            info "Speaker detection then relies on that server having pyannote.audio,"
+            info "unless SPEAKER_EMBEDDING_URL points at a DNA voice embedding service."
         fi
     fi
 }
@@ -1289,6 +1298,7 @@ start_full_stack() {
     compose_files+=(-f docker-compose.local.yml)
     [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.local.vexa.yml)
     in_room_needs_local_whisperlive && compose_files+=(-f docker-compose.whisperlive.yml)
+    in_room_needs_speaker_embedding && compose_files+=(-f docker-compose.speaker-embedding.yml)
 
     info "Starting the full DNA stack (first run builds containers — this may take a few minutes)..."
     (
@@ -1499,6 +1509,7 @@ restart_backend_if_running() {
         compose_files+=(-f docker-compose.local.yml)
         [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.local.vexa.yml)
         in_room_needs_local_whisperlive && compose_files+=(-f docker-compose.whisperlive.yml)
+        in_room_needs_speaker_embedding && compose_files+=(-f docker-compose.speaker-embedding.yml)
     fi
 
     info "Restarting ${container} so it loads the updated settings..."
@@ -1510,6 +1521,9 @@ restart_backend_if_running() {
         if [[ "$route" != "extension" ]] && in_room_needs_local_whisperlive; then
             info "Starting WhisperLive for in-room transcription (first run builds the image)..."
             $compose_cmd "${compose_files[@]}" up -d --no-deps whisperlive
+        fi
+        if in_room_needs_speaker_embedding; then
+            $compose_cmd "${compose_files[@]}" up -d --no-deps speaker-embedding
         fi
     )
     ok "${container} restarted"

@@ -135,5 +135,5 @@ in the chain as long as the data upstream exists.
 | `DNA_EXTENSION_KEY` | Shared key the ingest socket requires when set. |
 | `DNA_ENABLE_IN_ROOM_TRANSCRIPTION` | Adds `in_room` to `meeting_modes` in `GET /transcription/capabilities` and opens the [in-room audio socket](/api/realtime). Off by default. |
 | `DNA_DEFAULT_MEETING_MODE` | `video_conference` (default) or `in_room`: the `default_meeting_mode` for users with no saved `meeting_mode`. Ignored if it names a mode that is not enabled. |
-| `DNA_IN_ROOM_SPEAKER_DETECTION` | On by default. In-room segments are labelled `Speaker 1`, `Speaker 2`, ... instead of a single `Speaker`. Needs `pyannote.audio` on the WhisperLive server. |
+| `DNA_IN_ROOM_SPEAKER_DETECTION` | On by default. In-room segments are labelled `Speaker 1`, `Speaker 2`, ... instead of a single `Speaker`. Uses the voice embedding service at `SPEAKER_EMBEDDING_URL` when reachable, otherwise WhisperLive's own labels (which need `pyannote.audio` on that server). |
 | `DISABLE_DOCS` | Hides `/docs`, `/redoc` and `/openapi.json` on the server. |

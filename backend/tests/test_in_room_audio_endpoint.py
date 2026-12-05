@@ -43,6 +43,10 @@ class FakeRelay:
     start_error: Exception | None = None
     # A (confirmed, pending) frame to emit as soon as the relay starts.
     emit_on_start: tuple[list, list] | None = None
+    # Corrected segments to send through on_relabel after that frame, and
+    # something to run in between (the review moving on, say).
+    relabel_on_start: list | None = None
+    before_relabel = None
 
     def __init__(
         self,
@@ -52,7 +56,11 @@ class FakeRelay:
         language=None,
         hotwords=None,
         max_speakers=None,
+        embedder=None,
+        on_relabel=None,
     ):
+        self.embedder = embedder
+        self.on_relabel = on_relabel
         self.hotwords = hotwords
         self.max_speakers = max_speakers
         self.session_id = session_id
@@ -70,6 +78,10 @@ class FakeRelay:
         self.started = True
         if FakeRelay.emit_on_start is not None:
             await self.on_transcript(*FakeRelay.emit_on_start)
+        if FakeRelay.relabel_on_start is not None:
+            if FakeRelay.before_relabel is not None:
+                FakeRelay.before_relabel()
+            await self.on_relabel(FakeRelay.relabel_on_start)
 
     def feed(self, chunk):
         self.chunks.append(chunk)
@@ -92,6 +104,8 @@ class TestInRoomAudioWebSocket:
         FakeRelay.instances = []
         FakeRelay.start_error = None
         FakeRelay.emit_on_start = None
+        FakeRelay.relabel_on_start = None
+        FakeRelay.before_relabel = None
         main._in_room_streams.clear()
         self.storage = mock.AsyncMock()
         self.storage.get_session.return_value = _session()
@@ -275,6 +289,61 @@ class TestInRoomAudioWebSocket:
         assert envelope["type"] == "transcript"
         assert envelope["session_id"] == SESSION_ID
         assert envelope["speaker"] == "Speaker"
+
+    def test_a_corrected_speaker_goes_back_to_the_version_it_was_stored_under(self):
+        publisher = get_event_publisher()
+        publisher.ws_manager.broadcast = mock.AsyncMock()
+        segment = {
+            "segment_id": "dna-s:0",
+            "text": "Looks good.",
+            "speaker": "Speaker 2",
+            "start_time": 0.0,
+            "end_time": 2.0,
+            "absolute_start_time": "2026-12-05T17:00:00Z",
+            "absolute_end_time": "2026-12-05T17:00:02Z",
+            "completed": True,
+        }
+        FakeRelay.emit_on_start = ([segment], [])
+        FakeRelay.relabel_on_start = [
+            {**segment, "speaker": "Speaker 1"},
+            # Never stored (arrived while paused, say): nothing to correct.
+            {**segment, "segment_id": "dna-s:unknown"},
+        ]
+
+        def review_moves_on():
+            self.storage.get_session.return_value = _session(
+                in_review_version_id="8", transcription_paused=True
+            )
+
+        FakeRelay.before_relabel = review_moves_on
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "start"})
+            ws.receive_json()
+
+        assert self.storage.upsert_segment.await_count == 2
+        correction = self.storage.upsert_segment.await_args_list[1].kwargs
+        assert (correction["playlist_id"], correction["version_id"]) == ("42", "7")
+        assert correction["segment_id"] == "dna-s:0"
+        assert correction["data"].speaker == "Speaker 1"
+        envelope = publisher.ws_manager.broadcast.await_args.args[0]
+        assert envelope["version_id"] == "7"
+        # No frame speaker, so clients leave the text in progress alone.
+        assert envelope["speaker"] is None
+
+    def test_an_embedder_is_given_to_the_relay_when_speakers_are_detected(self):
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "start"})
+            ws.receive_json()
+        assert FakeRelay.instances[0].embedder.url == "http://speaker-embedding:9100"
+
+        for env in (
+            {"DNA_IN_ROOM_SPEAKER_DETECTION": "false"},
+            {"SPEAKER_EMBEDDING_URL": "off"},
+        ):
+            with mock.patch.dict(os.environ, env), _in_room(), self._connect() as ws:
+                ws.send_json({"type": "start"})
+                ws.receive_json()
+            assert FakeRelay.instances[-1].embedder is None
 
     def test_a_second_recording_takes_over_the_session(self):
         with _in_room(), self._connect() as first:
