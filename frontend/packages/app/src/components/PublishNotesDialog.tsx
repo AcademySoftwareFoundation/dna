@@ -28,6 +28,7 @@ import {
   SaveError,
   TranscriptEditToggle,
 } from './TranscriptSegmentEditor';
+import { speakerNames } from '../transcription/speakerNames';
 import {
   useSegments,
   usePlaylistDraftNotes,
@@ -593,6 +594,7 @@ function VersionTranscriptRow({
                 <EditableSegment
                   key={seg.segment_id}
                   segment={seg}
+                  speakerOptions={speakerNames(segments)}
                   timestamp={formatSegmentTime(seg.absolute_start_time)}
                   flush
                   onEdit={(changes) =>

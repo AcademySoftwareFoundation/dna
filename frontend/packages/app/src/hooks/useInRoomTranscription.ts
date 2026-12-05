@@ -7,7 +7,11 @@ const EVENTS_WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8000/ws';
 export interface UseInRoomTranscriptionResult extends InRoomState {
   /** True when the recorder is busy with a session (starting or recording). */
   isActive: boolean;
-  start: (deviceId: string | null, language: string) => void;
+  start: (
+    deviceId: string | null,
+    language: string,
+    maxSpeakers?: number | null
+  ) => void;
   stop: () => void;
   /** Dismiss the message left by a recording that ended on its own. */
   clearError: () => void;
@@ -40,12 +44,17 @@ export function useInRoomTranscription(
   }, [state.sessionId, sessionId]);
 
   const start = useCallback(
-    (deviceId: string | null, language: string) => {
+    (
+      deviceId: string | null,
+      language: string,
+      maxSpeakers?: number | null
+    ) => {
       if (!sessionId) return;
       void inRoomRecorder.start({
         sessionId,
         deviceId,
         language,
+        maxSpeakers: maxSpeakers ?? null,
         eventsWsUrl: EVENTS_WS_URL,
         token: authToken ?? null,
       });

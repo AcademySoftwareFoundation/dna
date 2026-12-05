@@ -555,3 +555,19 @@ class TestInRoomRelay:
         await relay.start()
         assert wl.options["diarization_threshold"] == 0.4
         await relay.stop()
+
+    async def test_speaker_count_caps_the_speakers_whisperlive_may_create(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = h.relay(speaker_detection=True, max_speakers=2)
+        await relay.start()
+        assert wl.options["max_speakers"] == 2
+        await relay.stop()
+
+    async def test_speaker_count_is_not_sent_without_detection(self):
+        wl = FakeWhisperLive()
+        h = Harness([wl])
+        relay = h.relay(max_speakers=2)
+        await relay.start()
+        assert "max_speakers" not in wl.options
+        await relay.stop()

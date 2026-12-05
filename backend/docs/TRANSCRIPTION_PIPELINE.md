@@ -1645,6 +1645,22 @@ WhisperLive's memory and are dropped when the connection ends; DNA receives
 labels, never voice data, and nobody is enrolled or identified. Users can
 give a label a real name with the existing speaker rename.
 
+Two things keep the labels usable when detection gets it wrong:
+
+- **Number of people.** The in-room panel asks "People speaking" (shown when
+  `GET /transcription/capabilities` reports `in_room_speaker_detection`) and
+  sends it as `max_speakers` in the start message. WhisperLive then creates at
+  most that many speakers and gives later segments to the closest one, which
+  stops a single person being split into "Speaker 3" and "Speaker 4" by short
+  or unusual segments. The first voices heard fill the slots, so it works
+  best when everyone speaks a full sentence early on.
+- **Merging by hand.** In transcript edit mode, the menu beside a segment's
+  speaker field lists the other speakers in the transcript. Choosing one and
+  then **Apply to all** folds every segment of the mistaken speaker into the
+  right one, including segments still to come. Renaming a speaker afterwards
+  carries along the speakers merged into it (`POST
+  /transcription/speaker-renames/{playlist_id}`).
+
 What to expect:
 
 - A segment gets one speaker. Two people talking within one segment are not

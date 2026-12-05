@@ -25,6 +25,7 @@ import {
   useSession,
   useTranscriptionExtension,
   useMeetingMode,
+  useTranscriptionCapabilities,
   useInRoomTranscription,
 } from '../hooks';
 import { InRoomTranscriptionPanel } from './InRoomTranscriptionPanel';
@@ -174,7 +175,9 @@ function getExtensionPhoneStatus(
   return 'disconnected';
 }
 
-function getExtensionStatusLabel(connection: ExtensionConnectionStatus): string {
+function getExtensionStatusLabel(
+  connection: ExtensionConnectionStatus
+): string {
   switch (connection) {
     case 'connected':
       return 'Connected — sending transcripts';
@@ -417,7 +420,10 @@ export function TranscriptionMenu({
 
   useEffect(() => {
     if (!extAvailable) return;
-    if (extConnection === 'needs_permission' || extConnection === 'connecting') {
+    if (
+      extConnection === 'needs_permission' ||
+      extConnection === 'connecting'
+    ) {
       setExtPromptPermission(true);
     } else if (extConnection === 'disconnected') {
       setExtPromptPermission(false);
@@ -452,6 +458,7 @@ export function TranscriptionMenu({
   // microphone controls. A bot or extension capture that is already running
   // keeps its own panel so it can still be watched and stopped.
   const { mode: meetingMode } = useMeetingMode();
+  const { data: capabilities } = useTranscriptionCapabilities();
   const inRoom = useInRoomTranscription(sessionId);
   // A recording in progress keeps the in-room controls even if the setting is
   // changed under it, so it can always be stopped.
@@ -479,8 +486,7 @@ export function TranscriptionMenu({
   const inRoomStarting = inRoom.status === 'starting';
 
   const extensionMode = extAvailable && !inRoomMode;
-  const extAwaiting =
-    extPromptPermission && extConnection !== 'connected';
+  const extAwaiting = extPromptPermission && extConnection !== 'connected';
   const effectivePhoneStatus: PhoneStatus = inRoomMode
     ? inRoomRecording
       ? 'connected'
@@ -586,7 +592,11 @@ export function TranscriptionMenu({
 
     return (
       <>
-        <PulsingPhone size={14} color={phoneIconColor} $shouldPulse={shouldPulseYellow} />
+        <PulsingPhone
+          size={14}
+          color={phoneIconColor}
+          $shouldPulse={shouldPulseYellow}
+        />
         {showActiveState && !extensionMode ? (
           <>
             <StatusIndicator $status={currentStatus} />
@@ -670,7 +680,10 @@ export function TranscriptionMenu({
     }
 
     return (
-      <TriggerButton $isActive={showActiveState} $phoneStatus={effectivePhoneStatus}>
+      <TriggerButton
+        $isActive={showActiveState}
+        $phoneStatus={effectivePhoneStatus}
+      >
         {extensionMode ? (
           renderMainButtonContent()
         ) : (
@@ -844,6 +857,9 @@ export function TranscriptionMenu({
               language={language}
               canStart={sessionId != null}
               isPaused={isPaused}
+              speakerDetection={
+                capabilities?.in_room_speaker_detection ?? false
+              }
             />
           ) : extensionMode ? (
             renderExtensionPanel()

@@ -53,13 +53,6 @@ DRAIN_QUIET_SECONDS = 2.5
 DRAIN_MAX_SECONDS = 10.0
 
 
-def _env_flag(name: str, default: bool) -> bool:
-    value = os.getenv(name)
-    if value is None or not value.strip():
-        return default
-    return value.strip().lower() in ("1", "true", "yes", "on")
-
-
 def _env_float(name: str) -> float | None:
     try:
         return float(os.getenv(name, ""))
@@ -86,7 +79,10 @@ class WhisperLiveConfig:
     # without the optional pyannote.audio dependency ignores the request and
     # every segment stays "Speaker".
     speaker_detection: bool = field(
-        default_factory=lambda: _env_flag("DNA_IN_ROOM_SPEAKER_DETECTION", True)
+        default_factory=lambda: os.getenv("DNA_IN_ROOM_SPEAKER_DETECTION", "")
+        .strip()
+        .lower()
+        not in ("0", "false", "no", "off")
     )
     # How alike two voices must be (0-1) to count as the same speaker. Lower
     # merges more readily; unset uses WhisperLive's default (0.55).
@@ -112,10 +108,15 @@ class InRoomRelay:
         config: WhisperLiveConfig | None = None,
         connect: Callable[..., Awaitable[Any]] | None = None,
         hotwords: str | None = None,
+        max_speakers: int | None = None,
     ) -> None:
         self.session_id = session_id
         self.language = language or None
         self.hotwords = hotwords or None
+        # How many people are in the room, when the user said. WhisperLive
+        # then stops inventing speakers past that number and gives further
+        # segments to the closest voice it already knows.
+        self.max_speakers = max_speakers
         self.config = config or WhisperLiveConfig()
         self._labeler = SpeakerLabeler() if self.config.speaker_detection else None
         self.dropped_chunks = 0
@@ -300,6 +301,8 @@ class InRoomRelay:
             options["enable_diarization"] = True
             if self.config.speaker_threshold is not None:
                 options["diarization_threshold"] = self.config.speaker_threshold
+            if self.max_speakers:
+                options["max_speakers"] = self.max_speakers
         return options
 
     async def _send(self, ws: Any, uid: str, server_ready: asyncio.Event) -> None:

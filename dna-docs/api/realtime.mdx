@@ -211,11 +211,14 @@ open a WebSocket and produce PCM can be another.
 2. Send a start message:
 
    ```json
-   {"type": "start", "language": "en", "sample_rate": 16000}
+   {"type": "start", "language": "en", "sample_rate": 16000, "max_speakers": 2}
    ```
 
    `language` is an ISO 639-1 code; omit it or send `""` to auto-detect.
    `sample_rate` is optional and must be `16000` if present.
+   `max_speakers` is optional: the number of people speaking, 1 to 10. With
+   speaker detection on, no more than that many speakers are created; leave
+   it out when the number is not known.
 3. Wait for `{"type": "ready"}`. The first start after the transcription
    server restarts can take a minute or two while it loads its model.
 4. Send audio as **binary** frames: 16 kHz, mono, little-endian 32-bit float

@@ -15,6 +15,7 @@ from dna.models.user_settings import UserSettingsUpdate
 def _clean_env(monkeypatch):
     monkeypatch.delenv("DNA_ENABLE_IN_ROOM_TRANSCRIPTION", raising=False)
     monkeypatch.delenv("DNA_DEFAULT_MEETING_MODE", raising=False)
+    monkeypatch.delenv("DNA_IN_ROOM_SPEAKER_DETECTION", raising=False)
 
 
 class TestMeetingModeConfig:
@@ -55,6 +56,7 @@ class TestCapabilitiesEndpoint:
         assert response.json() == {
             "meeting_modes": ["video_conference"],
             "default_meeting_mode": "video_conference",
+            "in_room_speaker_detection": False,
         }
 
     def test_reports_in_room_when_enabled(self, auth_client, monkeypatch):
@@ -64,7 +66,14 @@ class TestCapabilitiesEndpoint:
         assert response.json() == {
             "meeting_modes": ["video_conference", "in_room"],
             "default_meeting_mode": "in_room",
+            "in_room_speaker_detection": True,
         }
+
+    def test_reports_speaker_detection_turned_off(self, auth_client, monkeypatch):
+        monkeypatch.setenv("DNA_ENABLE_IN_ROOM_TRANSCRIPTION", "true")
+        monkeypatch.setenv("DNA_IN_ROOM_SPEAKER_DETECTION", "false")
+        response = auth_client.get("/transcription/capabilities")
+        assert response.json()["in_room_speaker_detection"] is False
 
 
 class TestMeetingModeUserSetting:

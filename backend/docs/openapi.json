@@ -3498,6 +3498,7 @@
         "examples": [
           {
             "default_meeting_mode": "video_conference",
+            "in_room_speaker_detection": true,
             "meeting_modes": [
               "video_conference",
               "in_room"
@@ -3508,6 +3509,12 @@
           "default_meeting_mode": {
             "$ref": "#/components/schemas/MeetingMode",
             "description": "Mode used for a user who has not chosen one in Settings (`DNA_DEFAULT_MEETING_MODE`). Always one of `meeting_modes`."
+          },
+          "in_room_speaker_detection": {
+            "default": false,
+            "description": "Whether in-room recordings label segments `Speaker 1`, `Speaker 2`, ... (`DNA_IN_ROOM_SPEAKER_DETECTION`). When false every in-room segment is `Speaker`, and a client need not ask how many people are speaking.",
+            "title": "In Room Speaker Detection",
+            "type": "boolean"
           },
           "meeting_modes": {
             "description": "Meeting modes available on this deployment. `video_conference` is always present; `in_room` appears when `DNA_ENABLE_IN_ROOM_TRANSCRIPTION` is on.",
@@ -8161,7 +8168,7 @@
     },
     "/transcription/speaker-renames/{playlist_id}": {
       "post": {
-        "description": "Rename a speaker on every stored segment the transcriber attributed to `original`, across all playlists of the session(s) this playlist belongs to, and save the rename on those sessions so segments still to come are renamed as they arrive. Matching is on the transcriber's original attribution, not the displayed name. Segments whose speaker a user set by hand, or that a user reverted, are left alone. Send `name` equal to `original` to remove the rule and restore the attribution. Emits `speakers.renamed`.",
+        "description": "Rename a speaker on every stored segment the transcriber attributed to `original`, across all playlists of the session(s) this playlist belongs to, and save the rename on those sessions so segments still to come are renamed as they arrive. Matching is on the transcriber's original attribution, not the displayed name. Segments whose speaker a user set by hand, or that a user reverted, are left alone. Speakers already renamed to `original` (merged into it) follow it to the new name. Send `name` equal to `original` to remove the rule and restore the attribution. Emits `speakers.renamed`.",
         "operationId": "rename_speaker_transcription_speaker_renames__playlist_id__post",
         "parameters": [
           {

@@ -20,6 +20,11 @@ export interface TranscriptionCapabilities {
   meeting_modes: MeetingMode[];
   /** Mode for users who have not chosen one. Always in `meeting_modes`. */
   default_meeting_mode: MeetingMode;
+  /**
+   * Whether in-room recordings tell speakers apart ("Speaker 1", "Speaker 2").
+   * When false, asking how many people are speaking has no effect.
+   */
+  in_room_speaker_detection?: boolean;
 }
 
 export interface ResolvedMeetingMode {

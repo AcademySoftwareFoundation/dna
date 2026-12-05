@@ -45,9 +45,16 @@ class FakeRelay:
     emit_on_start: tuple[list, list] | None = None
 
     def __init__(
-        self, session_id, on_transcript, on_status, language=None, hotwords=None
+        self,
+        session_id,
+        on_transcript,
+        on_status,
+        language=None,
+        hotwords=None,
+        max_speakers=None,
     ):
         self.hotwords = hotwords
+        self.max_speakers = max_speakers
         self.session_id = session_id
         self.on_transcript = on_transcript
         self.on_status = on_status
@@ -201,6 +208,19 @@ class TestInRoomAudioWebSocket:
             ws.send_json({"type": "start"})
             assert ws.receive_json() == {"type": "ready"}
         assert FakeRelay.instances[0].hotwords is None
+
+    def test_speaker_count_is_passed_to_the_transcriber(self):
+        with _in_room(), self._connect() as ws:
+            ws.send_json({"type": "start", "max_speakers": 2})
+            assert ws.receive_json() == {"type": "ready"}
+        assert FakeRelay.instances[0].max_speakers == 2
+
+    def test_missing_or_implausible_speaker_count_means_not_sure(self):
+        for value in (None, 0, 11, "2", True, 2.5):
+            with _in_room(), self._connect() as ws:
+                ws.send_json({"type": "start", "max_speakers": value})
+                ws.receive_json()
+            assert FakeRelay.instances[-1].max_speakers is None
 
     def test_blank_or_malformed_language_means_auto_detect(self):
         for language in ("", "English", 7):

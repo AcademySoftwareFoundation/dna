@@ -28,6 +28,11 @@ export interface InRoomStartOptions {
   deviceId: string | null;
   /** ISO 639-1 code, or '' to auto-detect. */
   language: string;
+  /**
+   * How many people are speaking, or null when not known. Stops the
+   * transcriber inventing extra speakers.
+   */
+  maxSpeakers?: number | null;
   /** The events socket URL (`VITE_WS_URL`); the audio socket sits beside it. */
   eventsWsUrl: string;
   token: string | null;
@@ -115,7 +120,11 @@ export class InRoomRecorder {
     if (this.state.status !== 'idle') return;
     const run = ++this.run;
     const stale = () => run !== this.run;
-    this.setState({ ...IDLE, status: 'starting', sessionId: options.sessionId });
+    this.setState({
+      ...IDLE,
+      status: 'starting',
+      sessionId: options.sessionId,
+    });
 
     // Created before the first await so it counts as started by the click;
     // Safari leaves a context created later suspended.
@@ -132,7 +141,9 @@ export class InRoomRecorder {
     try {
       stream = await navigator.mediaDevices.getUserMedia({
         audio: {
-          ...(options.deviceId ? { deviceId: { exact: options.deviceId } } : {}),
+          ...(options.deviceId
+            ? { deviceId: { exact: options.deviceId } }
+            : {}),
           // The browser's call processing is tuned for one nearby voice and
           // smears a room; the transcriber does better with the raw signal.
           echoCancellation: false,
@@ -233,13 +244,19 @@ export class InRoomRecorder {
           type: 'start',
           language: options.language,
           sample_rate: IN_ROOM_SAMPLE_RATE,
+          ...(options.maxSpeakers ? { max_speakers: options.maxSpeakers } : {}),
         })
       );
     };
 
     socket.onmessage = (event) => {
       if (stale() || typeof event.data !== 'string') return;
-      let message: { type?: string; error?: string; status?: string; reason?: string };
+      let message: {
+        type?: string;
+        error?: string;
+        status?: string;
+        reason?: string;
+      };
       try {
         message = JSON.parse(event.data);
       } catch {

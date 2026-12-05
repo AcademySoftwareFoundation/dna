@@ -256,6 +256,7 @@ class TranscriptionCapabilitiesResponse(BaseModel):
                 {
                     "meeting_modes": ["video_conference", "in_room"],
                     "default_meeting_mode": "video_conference",
+                    "in_room_speaker_detection": True,
                 }
             ]
         }
@@ -271,4 +272,11 @@ class TranscriptionCapabilitiesResponse(BaseModel):
         ...,
         description="Mode used for a user who has not chosen one in Settings "
         "(`DNA_DEFAULT_MEETING_MODE`). Always one of `meeting_modes`.",
+    )
+    in_room_speaker_detection: bool = Field(
+        default=False,
+        description="Whether in-room recordings label segments `Speaker 1`, "
+        "`Speaker 2`, ... (`DNA_IN_ROOM_SPEAKER_DETECTION`). When false every "
+        "in-room segment is `Speaker`, and a client need not ask how many "
+        "people are speaking.",
     )

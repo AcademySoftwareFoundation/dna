@@ -20,6 +20,17 @@ def in_room_transcription_enabled() -> bool:
     return os.getenv("DNA_ENABLE_IN_ROOM_TRANSCRIPTION", "false").lower() == "true"
 
 
+def in_room_speaker_detection_enabled() -> bool:
+    """Whether in-room recordings ask the transcriber to tell voices apart.
+
+    On unless ``DNA_IN_ROOM_SPEAKER_DETECTION`` turns it off.
+    """
+    if not in_room_transcription_enabled():
+        return False
+    raw = os.getenv("DNA_IN_ROOM_SPEAKER_DETECTION", "").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
 def available_meeting_modes() -> list[MeetingMode]:
     modes = [MeetingMode.VIDEO_CONFERENCE]
     if in_room_transcription_enabled():
@@ -57,4 +68,5 @@ def get_transcription_capabilities() -> TranscriptionCapabilitiesResponse:
     return TranscriptionCapabilitiesResponse(
         meeting_modes=available_meeting_modes(),
         default_meeting_mode=default_meeting_mode(),
+        in_room_speaker_detection=in_room_speaker_detection_enabled(),
     )

@@ -2911,9 +2911,10 @@ async def revert_segment(
         "belongs to, and save the rename on those sessions so segments still "
         "to come are renamed as they arrive. Matching is on the transcriber's "
         "original attribution, not the displayed name. Segments whose speaker "
-        "a user set by hand, or that a user reverted, are left alone. Send "
-        "`name` equal to `original` to remove the rule and restore the "
-        "attribution. Emits `speakers.renamed`."
+        "a user set by hand, or that a user reverted, are left alone. "
+        "Speakers already renamed to `original` (merged into it) follow it to "
+        "the new name. Send `name` equal to `original` to remove the rule and "
+        "restore the attribution. Emits `speakers.renamed`."
     ),
     response_model=SpeakerRenameResponse,
     responses=error_responses(400),
@@ -2934,10 +2935,17 @@ async def rename_speaker(
 
     sessions = await storage_provider.get_sessions_containing_playlist(playlist_id)
     playlist_ids = {playlist_id}
+    # Speakers merged into `original` ("Speaker 3" renamed to "Speaker 1")
+    # follow it to its new name, so naming a merged speaker names all of it.
+    followers: set[str] = set()
     for session in sessions:
         playlist_ids.update(session.playlist_ids)
         rules = [r for r in session.speaker_renames if r.original != original]
         if name != original:
+            for rule in rules:
+                if rule.name == original:
+                    rule.name = name
+                    followers.add(rule.original)
             rules.append(
                 SpeakerRename(original=original, name=name, created_by=user_email)
             )
@@ -2946,13 +2954,15 @@ async def rename_speaker(
         )
 
     covered = sorted(playlist_ids)
-    updated = await storage_provider.rename_speaker(
-        playlist_ids=covered, original=original, name=name, edited_by=user_email
-    )
-    await get_event_publisher().publish(
-        EventType.SPEAKERS_RENAMED,
-        {"playlist_ids": covered, "original": original, "name": name},
-    )
+    updated = 0
+    for source in [original, *sorted(followers)]:
+        updated += await storage_provider.rename_speaker(
+            playlist_ids=covered, original=source, name=name, edited_by=user_email
+        )
+        await get_event_publisher().publish(
+            EventType.SPEAKERS_RENAMED,
+            {"playlist_ids": covered, "original": source, "name": name},
+        )
     return SpeakerRenameResponse(
         updated=updated, playlist_ids=covered, sessions=len(sessions)
     )
@@ -3160,6 +3170,7 @@ _IN_ROOM_MAX_CHUNK_BYTES = 256 * 1024
 _IN_ROOM_START_TIMEOUT_SECONDS = 10.0
 _IN_ROOM_SAMPLE_RATE = 16000
 _IN_ROOM_LANGUAGE_RE = re.compile(r"^[a-z]{2,3}$")
+_IN_ROOM_MAX_SPEAKERS = 10
 
 
 async def _in_room_send(websocket: WebSocket, message: dict) -> None:
@@ -3255,6 +3266,15 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
         isinstance(language, str) and _IN_ROOM_LANGUAGE_RE.match(language)
     ):
         language = None
+    # How many people are speaking, if the user said; anything else means
+    # "not sure" and leaves the transcriber to work it out.
+    max_speakers = start.get("max_speakers")
+    if not (
+        isinstance(max_speakers, int)
+        and not isinstance(max_speakers, bool)
+        and 1 <= max_speakers <= _IN_ROOM_MAX_SPEAKERS
+    ):
+        max_speakers = None
 
     service = get_transcription_service()
 
@@ -3285,6 +3305,7 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
         on_status=on_status,
         language=language,
         hotwords=await _in_room_hotwords(storage, dna_session.project_id),
+        max_speakers=max_speakers,
     )
 
     previous = _in_room_streams.get(session_id)
