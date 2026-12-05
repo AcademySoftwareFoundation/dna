@@ -1,5 +1,6 @@
 """Tests for WS /ws/sessions/{id}/audio (in-room microphone ingest)."""
 
+import asyncio
 import os
 from contextlib import contextmanager
 from unittest import mock
@@ -106,7 +107,8 @@ class TestInRoomAudioWebSocket:
         FakeRelay.emit_on_start = None
         FakeRelay.relabel_on_start = None
         FakeRelay.before_relabel = None
-        main._in_room_streams.clear()
+        main._in_room_recordings.clear()
+        main._in_room_tasks.clear()
         self.storage = mock.AsyncMock()
         self.storage.get_session.return_value = _session()
         self.storage.upsert_segment = mock.AsyncMock()
@@ -174,7 +176,7 @@ class TestInRoomAudioWebSocket:
     def test_start_streams_audio_and_marks_the_session_in_room(self):
         with _in_room(), self._connect() as ws:
             ws.send_json({"type": "start", "language": "fr"})
-            assert ws.receive_json() == {"type": "ready"}
+            assert ws.receive_json()["type"] == "ready"
             relay = FakeRelay.instances[0]
             assert relay.started and relay.language == "fr"
 
@@ -190,7 +192,7 @@ class TestInRoomAudioWebSocket:
 
         assert relay.chunks == [CHUNK, CHUNK]
         assert relay.stopped is True
-        assert main._in_room_streams == {}
+        assert main._in_room_recordings == {}
         self.storage.update_session.assert_awaited_once_with(
             SESSION_ID,
             {
@@ -212,7 +214,7 @@ class TestInRoomAudioWebSocket:
             self._connect() as ws,
         ):
             ws.send_json({"type": "start"})
-            assert ws.receive_json() == {"type": "ready"}
+            assert ws.receive_json()["type"] == "ready"
         self.storage.get_project_glossary.assert_awaited_once_with("124")
         assert FakeRelay.instances[0].hotwords == "mk020, comp"
 
@@ -220,13 +222,13 @@ class TestInRoomAudioWebSocket:
         self.storage.get_project_glossary.side_effect = RuntimeError("db down")
         with _in_room(), self._connect() as ws:
             ws.send_json({"type": "start"})
-            assert ws.receive_json() == {"type": "ready"}
+            assert ws.receive_json()["type"] == "ready"
         assert FakeRelay.instances[0].hotwords is None
 
     def test_speaker_count_is_passed_to_the_transcriber(self):
         with _in_room(), self._connect() as ws:
             ws.send_json({"type": "start", "max_speakers": 2})
-            assert ws.receive_json() == {"type": "ready"}
+            assert ws.receive_json()["type"] == "ready"
         assert FakeRelay.instances[0].max_speakers == 2
 
     def test_missing_or_implausible_speaker_count_means_not_sure(self):
@@ -260,7 +262,7 @@ class TestInRoomAudioWebSocket:
                 "error": "Could not reach the transcription server.",
             }
         self.storage.update_session.assert_not_awaited()
-        assert main._in_room_streams == {}
+        assert main._in_room_recordings == {}
 
     def test_transcripts_are_stored_and_broadcast_for_the_in_review_version(self):
         publisher = get_event_publisher()
@@ -351,11 +353,94 @@ class TestInRoomAudioWebSocket:
             first.receive_json()
             with self._connect() as second:
                 second.send_json({"type": "start"})
-                assert second.receive_json() == {"type": "ready"}
+                assert second.receive_json()["type"] == "ready"
                 assert first.receive_json() == {
                     "type": "stopped",
                     "reason": "superseded",
                 }
-                assert len(main._in_room_streams) == 1
+                assert len(main._in_room_recordings) == 1
         assert [r.stopped for r in FakeRelay.instances] == [True, True]
-        assert main._in_room_streams == {}
+        assert main._in_room_recordings == {}
+
+
+class TestInRoomReconnect(TestInRoomAudioWebSocket):
+    """A browser that loses its connection carries on with the same recording."""
+
+    def _start(self, ws, **extra):
+        ws.send_json({"type": "start", **extra})
+        return ws.receive_json()
+
+    def test_a_dropped_connection_holds_the_recording_for_the_browser(self):
+        with _in_room():
+            with self._connect() as first:
+                ready = self._start(first)
+                first.send_bytes(CHUNK)
+                first.close(code=1006)
+            relay = FakeRelay.instances[0]
+            assert relay.stopped is False
+            assert SESSION_ID in main._in_room_recordings
+
+            with self._connect() as second:
+                again = self._start(second, resume=ready["recording_id"])
+                assert again == {
+                    "type": "ready",
+                    "recording_id": ready["recording_id"],
+                    "resumed": True,
+                }
+                second.send_bytes(CHUNK)
+                second.send_json({"type": "stop"})
+                with pytest.raises(WebSocketDisconnect):
+                    second.receive_json()
+
+        # Same relay throughout, so the voices it learned are kept.
+        assert len(FakeRelay.instances) == 1
+        assert relay.chunks == [CHUNK, CHUNK]
+        assert relay.stopped is True
+        assert main._in_room_recordings == {}
+        self.storage.update_session.assert_awaited_once()
+
+    def test_a_recording_nobody_returns_to_is_ended(self):
+        with _in_room(), mock.patch.object(main, "_IN_ROOM_RESUME_GRACE_SECONDS", 0):
+            with self._connect() as ws:
+                self._start(ws)
+                ws.close(code=1006)
+        assert FakeRelay.instances[0].stopped is True
+        assert main._in_room_recordings == {}
+
+    def test_an_unknown_recording_id_starts_a_new_recording(self):
+        with _in_room(), self._connect() as ws:
+            ready = self._start(ws, resume="gone")
+            assert "resumed" not in ready
+            assert ready["recording_id"] != "gone"
+        assert len(FakeRelay.instances) == 1
+
+    def test_another_window_takes_over_a_held_recording(self):
+        with _in_room():
+            with self._connect() as first:
+                self._start(first)
+                first.close(code=1006)
+            with self._connect() as second:
+                assert "resumed" not in self._start(second)
+        assert len(FakeRelay.instances) == 2
+        assert [r.stopped for r in FakeRelay.instances] == [True, True]
+        assert main._in_room_recordings == {}
+
+    def test_a_transcriber_failure_while_detached_ends_the_recording(self):
+        with _in_room():
+            with self._connect() as first:
+                ready = self._start(first)
+                first.close(code=1006)
+            relay = FakeRelay.instances[0]
+
+            async def fail():
+                await relay.on_status({"type": "error", "error": "x"})
+                await asyncio.gather(*main._in_room_tasks)
+
+            asyncio.run(fail())
+            assert relay.stopped is True
+            assert main._in_room_recordings == {}
+            with self._connect() as second:
+                again = self._start(second, resume=ready["recording_id"])
+                assert "resumed" not in again
+        assert relay.stopped is True
+        assert len(FakeRelay.instances) == 2

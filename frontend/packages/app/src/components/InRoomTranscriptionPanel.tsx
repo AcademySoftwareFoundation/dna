@@ -261,11 +261,13 @@ export function InRoomTranscriptionPanel({
               {isStarting && <Spinner size={14} aria-hidden />}
               {isStarting
                 ? 'Starting…'
-                : recording.reconnecting
-                  ? 'Reconnecting to transcriber…'
-                  : isPaused
-                    ? 'Paused'
-                    : 'Recording'}
+                : recording.connectionLost
+                  ? 'Reconnecting to DNA…'
+                  : recording.reconnecting
+                    ? 'Reconnecting to transcriber…'
+                    : isPaused
+                      ? 'Paused'
+                      : 'Recording'}
             </span>
             {recording.startedAt != null && (
               <ElapsedTime startedAt={recording.startedAt} />

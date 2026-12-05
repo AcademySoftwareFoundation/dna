@@ -505,7 +505,10 @@ export function TranscriptionMenu({
       extAwaiting);
   const inRoomPaused = inRoomRecording && isPaused;
   const shouldPulseYellow = inRoomMode
-    ? inRoomStarting || inRoomPaused || inRoom.reconnecting
+    ? inRoomStarting ||
+      inRoomPaused ||
+      inRoom.reconnecting ||
+      inRoom.connectionLost
     : extensionMode
       ? shouldPulseExtension
       : isLiveButPaused || isAwaitingAdmission;

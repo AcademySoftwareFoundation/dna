@@ -219,7 +219,7 @@ open a WebSocket and produce PCM can be another.
    `max_speakers` is optional: the number of people speaking, 1 to 10. With
    speaker detection on, no more than that many speakers are created; leave
    it out when the number is not known.
-3. Wait for `{"type": "ready"}`. The first start after the transcription
+3. Wait for the `ready` message. The first start after the transcription
    server restarts can take a minute or two while it loads its model.
 4. Send audio as **binary** frames: 16 kHz, mono, little-endian 32-bit float
    PCM, about 100 ms (1600 samples, 6400 bytes) per frame. Frames that are
@@ -228,11 +228,26 @@ open a WebSocket and produce PCM can be another.
    listening to the transcriber for a few seconds so the last words spoken are
    not lost, then closes.
 
+### Reconnecting
+
+`ready` carries a `recording_id`. If the socket drops without a `stop` (any
+close code other than `1000` or `1001`), the server holds the recording for
+90 seconds. Connect again and add `"resume": "<recording_id>"` to the start
+message to carry on with it: `ready` comes back at once with
+`"resumed": true`, and the speakers already detected keep their labels. Send
+the audio captured while disconnected first, in order; the server accepts it
+faster than real time. If the recording is no longer held (the 90 seconds
+passed, or the backend restarted), a new recording starts and `ready` has a
+new `recording_id` and no `resumed`.
+
+The server answers `{"type": "ping"}` with `pong`, which a client can use to
+notice a dead connection sooner than the network stack reports it.
+
 Server messages:
 
 | Message | Meaning |
 |---|---|
-| `{"type": "ready"}` | The transcriber is ready; start sending audio. |
+| `{"type": "ready", "recording_id": "..."}` | The transcriber is ready; start sending audio. `"resumed": true` when an earlier recording was picked up again. |
 | `{"type": "transcriber", "status": "reconnecting"}` | The backend lost its transcriber connection and is retrying. Keep sending audio; up to 30 s is buffered. |
 | `{"type": "transcriber", "status": "ready"}` | The transcriber is back. |
 | `{"type": "stopped", "reason": "superseded"}` | Another client started recording the same session; this one was closed. |

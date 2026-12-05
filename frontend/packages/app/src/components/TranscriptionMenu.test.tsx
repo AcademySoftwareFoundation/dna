@@ -31,6 +31,7 @@ const IDLE_RECORDING = {
   startedAt: null,
   silent: false,
   reconnecting: false,
+  connectionLost: false,
   isActive: false,
 } as const;
 let speakerDetection = false;

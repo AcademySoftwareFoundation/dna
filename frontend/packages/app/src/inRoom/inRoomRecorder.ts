@@ -20,6 +20,11 @@ export interface InRoomState {
   silent: boolean;
   /** True while the backend is re-establishing its transcriber connection. */
   reconnecting: boolean;
+  /**
+   * True while the browser has lost its connection to DNA and is trying to
+   * get it back. The microphone stays open and audio is held meanwhile.
+   */
+  connectionLost: boolean;
 }
 
 export interface InRoomStartOptions {
@@ -51,6 +56,7 @@ const IDLE: InRoomState = {
   startedAt: null,
   silent: false,
   reconnecting: false,
+  connectionLost: false,
 };
 
 const SILENCE_WARNING_MS = 30_000;
@@ -60,6 +66,18 @@ const SILENCE_PEAK = 0.005;
 // Stop queueing audio if the socket cannot keep up, rather than growing the
 // browser's send buffer without bound (about 8 s of audio).
 const MAX_BUFFERED_BYTES = 512 * 1024;
+// 100 ms chunks, so about 30 s of audio held in memory while the connection
+// to DNA is down or slow. Beyond that the oldest audio is dropped.
+const MAX_QUEUED_CHUNKS = 300;
+// After a dropped connection, keep trying for this long before giving up.
+// Shorter than the backend holds the recording for, so a browser that gets
+// back in time always finds it.
+const RECONNECT_GIVE_UP_MS = 60_000;
+const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000];
+// A dead connection (Wi-Fi gone) can take the browser minutes to notice on
+// its own, so the recorder pings and treats a missing reply as a drop.
+const HEARTBEAT_MS = 5_000;
+const HEARTBEAT_TIMEOUT_MS = 15_000;
 
 function describeMicError(err: unknown): string {
   const name = err instanceof DOMException ? err.name : '';
@@ -92,6 +110,19 @@ export class InRoomRecorder {
   private context: AudioContext | null = null;
   private socket: WebSocket | null = null;
   private lastAudibleAt = 0;
+  private options: InRoomStartOptions | null = null;
+  /** Names this recording to the backend, so a reconnect can carry it on. */
+  private recordingId: string | null = null;
+  /** True once the current socket has said `ready`. */
+  private socketReady = false;
+  /** Audio waiting to be sent, oldest first. */
+  private queue: ArrayBuffer[] = [];
+  private lostAt = 0;
+  private retryAttempt = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private lastHeardAt = 0;
+  private pingSentAt = 0;
   /** Bumped on every start/stop so late callbacks from an old run are ignored. */
   private run = 0;
 
@@ -120,6 +151,7 @@ export class InRoomRecorder {
     if (this.state.status !== 'idle') return;
     const run = ++this.run;
     const stale = () => run !== this.run;
+    this.options = options;
     this.setState({
       ...IDLE,
       status: 'starting',
@@ -212,14 +244,25 @@ export class InRoomRecorder {
     }
 
     // Audio only flows once the backend says its transcriber is ready; until
-    // then the meter runs so the user can check the microphone.
+    // then the meter runs so the user can check the microphone. From then on
+    // every chunk is queued, so audio captured while the connection is down
+    // is sent when it comes back.
+    if (this.state.status === 'recording') {
+      this.queue.push(chunk.buffer as ArrayBuffer);
+      if (this.queue.length > MAX_QUEUED_CHUNKS) this.queue.shift();
+      this.drain();
+    }
+  }
+
+  /** Send queued audio, as much as the socket will take right now. */
+  private drain(): void {
     const socket = this.socket;
-    if (
-      this.state.status === 'recording' &&
-      socket?.readyState === WebSocket.OPEN &&
+    if (!this.socketReady || socket?.readyState !== WebSocket.OPEN) return;
+    while (
+      this.queue.length > 0 &&
       socket.bufferedAmount < MAX_BUFFERED_BYTES
     ) {
-      socket.send(chunk.buffer as ArrayBuffer);
+      socket.send(this.queue.shift()!);
     }
   }
 
@@ -245,17 +288,20 @@ export class InRoomRecorder {
           language: options.language,
           sample_rate: IN_ROOM_SAMPLE_RATE,
           ...(options.maxSpeakers ? { max_speakers: options.maxSpeakers } : {}),
+          ...(this.recordingId ? { resume: this.recordingId } : {}),
         })
       );
     };
 
     socket.onmessage = (event) => {
       if (stale() || typeof event.data !== 'string') return;
+      this.lastHeardAt = Date.now();
       let message: {
         type?: string;
         error?: string;
         status?: string;
         reason?: string;
+        recording_id?: string;
       };
       try {
         message = JSON.parse(event.data);
@@ -264,8 +310,18 @@ export class InRoomRecorder {
       }
       switch (message.type) {
         case 'ready':
-          this.lastAudibleAt = Date.now();
-          this.setState({ status: 'recording', startedAt: Date.now() });
+          this.socketReady = true;
+          this.recordingId = message.recording_id ?? null;
+          this.retryAttempt = 0;
+          this.pingSentAt = 0;
+          if (this.state.status === 'starting') {
+            this.lastAudibleAt = Date.now();
+            this.setState({ status: 'recording', startedAt: Date.now() });
+            this.startHeartbeat(run);
+          } else {
+            this.setState({ connectionLost: false, reconnecting: false });
+            this.drain();
+          }
           break;
         case 'transcriber':
           this.setState({ reconnecting: message.status === 'reconnecting' });
@@ -288,15 +344,81 @@ export class InRoomRecorder {
       if (stale()) return;
       // 1008 is the backend refusing the connection outright (disabled,
       // signed out, unknown session); anything else is a dropped connection.
-      this.fail(
-        run,
-        event.code === 1008
-          ? `DNA refused the recording${event.reason ? `: ${event.reason}` : ''}.`
-          : this.state.status === 'starting'
-            ? 'Could not connect to DNA.'
-            : 'Lost the connection to DNA. Recording has stopped.'
-      );
+      if (event.code === 1008) {
+        this.fail(
+          run,
+          `DNA refused the recording${event.reason ? `: ${event.reason}` : ''}.`
+        );
+      } else if (this.state.status === 'starting') {
+        this.fail(run, 'Could not connect to DNA.');
+      } else {
+        this.connectionDropped(run);
+      }
     };
+  }
+
+  /**
+   * The connection to DNA went away mid-recording. Keep the microphone open,
+   * hold the audio, and try to get back to the same recording.
+   */
+  private connectionDropped(run: number): void {
+    if (run !== this.run || !this.options) return;
+    const options = this.options;
+    this.dropSocket();
+    if (!this.state.connectionLost) {
+      this.lostAt = Date.now();
+      this.retryAttempt = 0;
+      this.setState({ connectionLost: true, reconnecting: false });
+    }
+    if (Date.now() - this.lostAt >= RECONNECT_GIVE_UP_MS) {
+      this.fail(run, 'Lost the connection to DNA. Recording has stopped.');
+      return;
+    }
+    const delay =
+      RECONNECT_DELAYS_MS[
+        Math.min(this.retryAttempt, RECONNECT_DELAYS_MS.length - 1)
+      ];
+    this.retryAttempt++;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (run === this.run) this.openSocket(run, options);
+    }, delay);
+  }
+
+  private startHeartbeat(run: number): void {
+    this.heartbeat = setInterval(() => {
+      const socket = this.socket;
+      if (
+        run !== this.run ||
+        !this.socketReady ||
+        socket?.readyState !== WebSocket.OPEN
+      ) {
+        return;
+      }
+      const now = Date.now();
+      // Judged against the ping, not the clock alone: a background tab's
+      // timers can run a minute apart.
+      if (this.pingSentAt && this.lastHeardAt < this.pingSentAt) {
+        if (now - this.pingSentAt >= HEARTBEAT_TIMEOUT_MS) {
+          this.connectionDropped(run);
+        }
+        return;
+      }
+      this.pingSentAt = now;
+      socket.send(JSON.stringify({ type: 'ping', ts: now }));
+    }, HEARTBEAT_MS);
+  }
+
+  private dropSocket(): void {
+    const socket = this.socket;
+    this.socket = null;
+    this.socketReady = false;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    if (socket) {
+      socket.onopen = socket.onmessage = socket.onclose = null;
+      if (socket.readyState <= WebSocket.OPEN) socket.close(1000);
+    }
   }
 
   /** End the current run with an error, unless a newer run has replaced it. */
@@ -314,6 +436,7 @@ export class InRoomRecorder {
     }
     const socket = this.socket;
     if (socket?.readyState === WebSocket.OPEN) {
+      this.drain();
       // Lets the backend keep the sentence still in progress.
       socket.send(JSON.stringify({ type: 'stop' }));
     }
@@ -327,14 +450,15 @@ export class InRoomRecorder {
 
   private teardown(): void {
     this.run++;
-    const { socket, stream, context } = this;
-    this.socket = null;
+    const { stream, context } = this;
+    this.dropSocket();
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.heartbeat = null;
     this.stream = null;
     this.context = null;
-    if (socket) {
-      socket.onopen = socket.onmessage = socket.onclose = null;
-      if (socket.readyState <= WebSocket.OPEN) socket.close(1000);
-    }
+    this.options = null;
+    this.recordingId = null;
+    this.queue = [];
     stream?.getTracks().forEach((track) => track.stop());
     void context?.close().catch(() => undefined);
     this.levelListeners.forEach((listener) => listener(0));

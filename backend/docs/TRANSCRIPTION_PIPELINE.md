@@ -1626,10 +1626,10 @@ getUserMedia(deviceId)
 
 | Component | Location | Role |
 |-----------|----------|------|
-| `InRoomRecorder` | `frontend/packages/app/src/inRoom/inRoomRecorder.ts` | Owns the microphone, audio graph and audio socket. A tab-wide singleton, because the transcription menu remounts when the sidebar collapses and a recording has to outlast that. |
+| `InRoomRecorder` | `frontend/packages/app/src/inRoom/inRoomRecorder.ts` | Owns the microphone, audio graph and audio socket. A tab-wide singleton, because the transcription menu remounts when the sidebar collapses and a recording has to outlast that. Queues audio and reconnects when the connection to DNA drops. |
 | `dna-pcm-capture.worklet.js` | `frontend/packages/app/public/` | Audio-thread processor: downmix to mono and post batches to the main thread. |
 | `PcmResampler`, `PcmChunker` | `frontend/packages/core/src/inRoomAudio.ts` | Resample to 16 kHz and cut into 100 ms frames. Plain arithmetic, reusable by other clients. |
-| `in_room_audio_ingest` | `backend/src/main.py` | The audio WebSocket: auth, start handshake, one recording per session. Protocol in `dna-docs/api/realtime.mdx`. |
+| `in_room_audio_ingest` | `backend/src/main.py` | The audio WebSocket: auth, start handshake, one recording per session. A recording outlives a dropped socket for a grace period so the browser can resume it. Protocol in `dna-docs/api/realtime.mdx`. |
 | `InRoomRelay` | `backend/src/dna/in_room/relay.py` | One WhisperLive connection per recording, fed from a bounded queue so a slow transcriber never blocks capture. Reconnects when WhisperLive drops the connection and drains late results on Stop. |
 | `SegmentMapper` | `backend/src/dna/in_room/segments.py` | WhisperLive result window → DNA `confirmed` / `pending`. Stores each completed segment once and promotes the sentence in progress when the stream ends. |
 | `SpeakerTracker` | `backend/src/dna/in_room/speakers.py` | Groups segment embeddings into speakers and revisits earlier labels. Pure logic, no I/O. |
@@ -1714,6 +1714,27 @@ before `:`, ` - ` or ` = ` on each line), and sends them to WhisperLive as
 `hotwords`, project terms first. Whisper accepts roughly 220 tokens of hints,
 so the list is capped at 500 characters. A glossary edited mid-recording
 applies from the next Start.
+
+**Browser connection drops.** A recording belongs to the session, not to the
+socket that started it. When the browser's audio socket drops without a Stop
+(Wi-Fi blip, VPN change), the backend keeps the relay, its WhisperLive
+connection and the speakers it has learned for 90 seconds
+(`_IN_ROOM_RESUME_GRACE_SECONDS`). The recorder keeps the microphone open,
+holds up to 30 seconds of audio in memory, and reconnects with the
+`recording_id` it was given; the backend reattaches it to the same recording
+and the held audio is sent first, so a short drop loses nothing and
+`Speaker 2` is still the same person. The recorder also pings every 5 seconds
+and treats 15 seconds without a reply as a drop, because a browser can take
+minutes to notice a dead connection by itself.
+
+What is not recovered: audio beyond the 30 second buffer, and anything said
+while the computer was asleep (after a gap with lost audio, later timestamps
+in that recording run early by the length of the gap). The recorder gives up
+after 60 seconds and shows an error. A reloaded or closed tab ends the
+recording. If the backend restarted in the meantime the recording is gone, so
+the browser's reconnect starts a new one and speaker numbering begins again.
+Pressing Stop while disconnected ends it in the browser at once; the backend
+finishes when the grace period runs out.
 
 **WhisperLive connection limit.** WhisperLive disconnects each client after
 `--max_connection_time`, 5 minutes by default. `docker-compose.whisperlive.yml`
