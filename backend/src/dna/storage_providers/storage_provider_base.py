@@ -16,7 +16,11 @@ if TYPE_CHECKING:
     )
     from dna.models.qc_check import NoteQCCheck, NoteQCCheckCreate, NoteQCCheckUpdate
     from dna.models.session import Session
-    from dna.models.stored_segment import StoredSegment, StoredSegmentCreate
+    from dna.models.stored_segment import (
+        SpeakerRename,
+        StoredSegment,
+        StoredSegmentCreate,
+    )
     from dna.models.user_settings import UserSettings, UserSettingsUpdate
 
 
@@ -135,8 +139,48 @@ class StorageProviderBase:
         version_id: str,
         segment_id: str,
         data: "StoredSegmentCreate",
+        speaker_renames: Optional[list["SpeakerRename"]] = None,
     ) -> tuple["StoredSegment", bool]:
-        """Create or update a segment. Returns (segment, is_new)."""
+        """Create or update a segment. Returns (segment, is_new).
+
+        ``speaker_renames`` are the session's rename rules; a segment whose
+        speaker matches one is stored under the chosen name.
+        """
+        raise NotImplementedError()
+
+    async def rename_speaker(
+        self,
+        playlist_ids: list[str],
+        original: str,
+        name: str,
+        edited_by: str,
+    ) -> int:
+        """Rename a speaker on stored segments in these playlists.
+
+        Matches on the transcriber's original attribution. ``name == original``
+        undoes an earlier rename. Returns the number of segments changed.
+        """
+        raise NotImplementedError()
+
+    async def edit_segment(
+        self,
+        playlist_id: str,
+        version_id: str,
+        segment_id: str,
+        edited_by: str,
+        text: Optional[str] = None,
+        speaker: Optional[str] = None,
+    ) -> Optional["StoredSegment"]:
+        """Apply a user edit, keeping the transcriber's original for revert.
+
+        Returns None if the segment does not exist.
+        """
+        raise NotImplementedError()
+
+    async def revert_segment(
+        self, playlist_id: str, version_id: str, segment_id: str
+    ) -> Optional["StoredSegment"]:
+        """Restore a segment's original text and speaker. None if not found."""
         raise NotImplementedError()
 
     async def get_segments_for_version(

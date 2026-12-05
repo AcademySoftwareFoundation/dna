@@ -3,7 +3,9 @@ export type EventType =
   | 'bot.status_changed'
   | 'transcription.completed'
   | 'transcription.error'
-  | 'session.in_review_changed';
+  | 'session.in_review_changed'
+  | 'segment.updated'
+  | 'speakers.renamed';
 
 export interface DNAEvent<T = unknown> {
   type: EventType;
@@ -42,6 +44,21 @@ export interface SessionInReviewChangedEventPayload {
   in_review_playlist_id: string | null;
   in_review_version_id: string | null;
   in_review_pinned: boolean;
+}
+
+/** A user edited or reverted a stored transcript segment. */
+export interface SegmentUpdatedEventPayload {
+  playlist_id: string;
+  version_id: string;
+  /** The full stored segment after the change (a `StoredSegment`). */
+  segment: Record<string, unknown>;
+}
+
+/** A speaker was renamed across a session's segments ("apply to all"). */
+export interface SpeakersRenamedEventPayload {
+  playlist_ids: string[];
+  original: string;
+  name: string;
 }
 
 export type EventCallback<T = unknown> = (event: DNAEvent<T>) => void;
@@ -138,7 +155,9 @@ export class DNAEventClient {
       };
     } catch (error) {
       const err =
-        error instanceof Error ? error : new Error('Failed to create WebSocket');
+        error instanceof Error
+          ? error
+          : new Error('Failed to create WebSocket');
       this._connectionError = err;
       this.notifyConnectionState(false, err);
       if (this.shouldReconnect) {
@@ -192,7 +211,9 @@ export class DNAEventClient {
       // so `TranscriptManager.handleMessage()` can consume it directly.
       // All other events follow the classic `{type, payload}` envelope.
       const payload =
-        eventType === 'transcript' ? message : (message as unknown as { payload: unknown }).payload;
+        eventType === 'transcript'
+          ? message
+          : (message as unknown as { payload: unknown }).payload;
 
       const event: DNAEvent = { type: eventType, payload };
 

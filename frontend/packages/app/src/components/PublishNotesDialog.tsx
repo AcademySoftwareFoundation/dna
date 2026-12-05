@@ -23,6 +23,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePublishNotes } from '../hooks/usePublishNotes';
 import { usePublishTranscript } from '../hooks/usePublishTranscript';
 import {
+  EditableSegment,
+  EditedMark,
+  SaveError,
+  TranscriptEditToggle,
+} from './TranscriptSegmentEditor';
+import {
   useSegments,
   usePlaylistDraftNotes,
   useVersionStatuses,
@@ -511,8 +517,18 @@ function VersionTranscriptRow({
   onCheckedChange: (checked: boolean) => void;
 }) {
   const { transcriptionEnabled } = useFeatureFlags();
-  const { segments, isLoading } = useSegments({ playlistId, versionId });
+  const { segments, isLoading, editSegment, revertSegment, renameSpeaker } =
+    useSegments({
+      playlistId,
+      versionId,
+    });
   const [expanded, setExpanded] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const save = (action: Promise<void>) => {
+    setSaveError(null);
+    action.catch(() => setSaveError('Could not save the change'));
+  };
   const segmentsCount = segments.length;
   const speakerCount = useMemo(
     () => new Set(segments.map((s) => s.speaker).filter(Boolean)).size,
@@ -553,6 +569,18 @@ function VersionTranscriptRow({
               {expanded ? 'Hide' : 'Show'}
             </ToggleTranscriptButton>
           )}
+          {segmentsCount > 0 && (
+            <TranscriptEditToggle
+              active={isEditing}
+              onToggle={() => {
+                // Editing needs the transcript visible, so Edit also opens it.
+                if (!isEditing) setExpanded(true);
+                setIsEditing((v) => !v);
+                setSaveError(null);
+              }}
+            />
+          )}
+          {saveError && <SaveError role="alert">{saveError}</SaveError>}
         </Flex>
       </TranscriptRow>
       {expanded && segmentsCount > 0 && (
@@ -560,6 +588,23 @@ function VersionTranscriptRow({
           {segments.map((seg, idx) => {
             const prev = idx > 0 ? segments[idx - 1] : null;
             const showHeader = !prev || prev.speaker !== seg.speaker;
+            if (isEditing && seg.completed !== false) {
+              return (
+                <EditableSegment
+                  key={seg.segment_id}
+                  segment={seg}
+                  timestamp={formatSegmentTime(seg.absolute_start_time)}
+                  flush
+                  onEdit={(changes) =>
+                    save(editSegment(seg.segment_id, changes))
+                  }
+                  onRevert={() => save(revertSegment(seg.segment_id))}
+                  onRenameAll={(original, name) =>
+                    save(renameSpeaker(original, name))
+                  }
+                />
+              );
+            }
             return (
               <SegmentBlock key={seg.segment_id} $showHeader={showHeader}>
                 {showHeader && (
@@ -570,7 +615,10 @@ function VersionTranscriptRow({
                     </SegmentTimestamp>
                   </SegmentSpeakerRow>
                 )}
-                <SegmentBody>{seg.text}</SegmentBody>
+                <SegmentBody>
+                  {seg.text}
+                  <EditedMark segment={seg} />
+                </SegmentBody>
               </SegmentBlock>
             );
           })}
@@ -1409,6 +1457,12 @@ export const PublishNotesDialog: React.FC<PublishNotesDialogProps> = ({
     >
       <Dialog.Content
         maxWidth="900px"
+        // Escape in a transcript edit field discards that change; it should
+        // not also close the dialog.
+        onEscapeKeyDown={(e) => {
+          const el = e.target as HTMLElement | null;
+          if (el?.closest?.('[data-transcript-edit-field]')) e.preventDefault();
+        }}
         style={{
           maxHeight: '90vh',
           display: 'flex',

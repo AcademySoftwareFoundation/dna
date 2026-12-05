@@ -10,6 +10,8 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from dna.models.stored_segment import SpeakerRename
+
 
 class ExternalSession(BaseModel):
     """A session entry from an external session provider catalog."""
@@ -94,6 +96,13 @@ class Session(BaseModel):
         default=None,
         description="Timestamp when transcription was last resumed. "
         "Segments with start time before this are discarded.",
+    )
+    speaker_renames: list[SpeakerRename] = Field(
+        default_factory=list,
+        description=(
+            "Speaker rename rules applied to this session's transcript "
+            "segments, including ones still to come"
+        ),
     )
     created_at: Optional[datetime] = Field(default=None, description="Creation time")
     updated_at: Optional[datetime] = Field(default=None, description="Last update time")

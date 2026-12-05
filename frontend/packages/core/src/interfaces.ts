@@ -413,6 +413,19 @@ export interface StoredSegment {
   absolute_start_time: string;
   absolute_end_time: string;
   vexa_updated_at?: string;
+  /**
+   * The transcriber's text and speaker, present only while the segment
+   * carries a user edit (so it can be shown and reverted).
+   */
+  original?: { text?: string | null; speaker?: string | null } | null;
+  /** Set while the segment carries a user edit; null/absent otherwise. */
+  edited_at?: string | null;
+  edited_by?: string | null;
+  /**
+   * 'rule': the speaker was set by a session "apply to all" rename rule.
+   * 'exempt': a user reverted a rule-renamed segment, so rules skip it.
+   */
+  speaker_source?: 'rule' | 'exempt' | null;
   created_at: string;
   updated_at: string;
 }
@@ -420,6 +433,35 @@ export interface StoredSegment {
 export interface GetSegmentsParams {
   playlistId: string;
   versionId: string;
+}
+
+export interface EditSegmentParams {
+  playlistId: string;
+  versionId: string;
+  segmentId: string;
+  text?: string;
+  speaker?: string;
+}
+
+export interface RenameSpeakerParams {
+  /** Any playlist of the session; the rename covers the whole session. */
+  playlistId: string;
+  /** The transcriber's speaker attribution to match, e.g. "Speaker 1". */
+  original: string;
+  /** The name to show instead. Equal to `original` removes the rule. */
+  name: string;
+}
+
+export interface RenameSpeakerResponse {
+  updated: number;
+  playlist_ids: string[];
+  sessions: number;
+}
+
+export interface RevertSegmentParams {
+  playlistId: string;
+  versionId: string;
+  segmentId: string;
 }
 
 export interface UserSettings {
