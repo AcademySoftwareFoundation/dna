@@ -38,6 +38,7 @@ from dna.glossary_config import (
     inject_glossaries,
 )
 from dna.llm_providers.llm_provider_base import LLMProviderBase, get_llm_provider
+from dna.meeting_mode import get_transcription_capabilities
 from dna.models import (
     SCRATCH_VERSION_ID,
     AddVersionToPlaylistRequest,
@@ -102,7 +103,11 @@ from dna.models import (
     Version,
 )
 from dna.models.entity import ENTITY_MODELS, EntityBase
-from dna.models.transcription import DEFAULT_TRANSCRIPTION_LANGUAGE
+from dna.models.transcription import (
+    DEFAULT_TRANSCRIPTION_LANGUAGE,
+    MeetingMode,
+    TranscriptionCapabilitiesResponse,
+)
 from dna.note_prompt_config import get_default_note_prompt
 from dna.openapi_schema import error_responses, install_openapi_extras
 from dna.prodtrack_providers.prodtrack_provider_base import (
@@ -2367,6 +2372,7 @@ def _user_settings_to_response(settings: UserSettings) -> UserSettingsResponse:
         ),
         prodtrack_page_type=settings.prodtrack_page_type,
         transcription_language=settings.transcription_language,
+        meeting_mode=settings.meeting_mode,
         updated_at=settings.updated_at,
         created_at=settings.created_at,
     )
@@ -2645,6 +2651,7 @@ async def dispatch_session_bot(
                 "meeting_id": request.meeting_id,
                 "platform": request.platform.value,
                 "vexa_meeting_id": bot_session.vexa_meeting_id,
+                "meeting_mode": MeetingMode.VIDEO_CONFERENCE.value,
                 "transcription_paused": False,
                 "transcription_resumed_at": None,
             },
@@ -2959,6 +2966,24 @@ async def get_transcription_languages(
         return await transcription_provider.get_transcription_languages()
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get(
+    "/transcription/capabilities",
+    tags=["Transcription"],
+    summary="Get transcription capabilities",
+    description=(
+        "Meeting modes this deployment can transcribe and the mode used for "
+        "users who have not chosen one. Clients read this at runtime to decide "
+        "which transcription controls to offer."
+    ),
+    response_model=TranscriptionCapabilitiesResponse,
+)
+async def get_transcription_capabilities_endpoint(
+    _: CurrentUserDep,
+) -> TranscriptionCapabilitiesResponse:
+    """Report the meeting modes this deployment offers."""
+    return get_transcription_capabilities()
 
 
 # -----------------------------------------------------------------------------

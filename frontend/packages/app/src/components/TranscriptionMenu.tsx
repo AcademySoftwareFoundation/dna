@@ -6,6 +6,7 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle2,
+  Mic,
   Radio,
   Pause,
   Play,
@@ -23,7 +24,9 @@ import {
   useTranscription,
   useSession,
   useTranscriptionExtension,
+  useMeetingMode,
 } from '../hooks';
+import { InRoomTranscriptionPanel } from './InRoomTranscriptionPanel';
 import {
   MEETING_PLATFORMS,
   parseMeetingUrl,
@@ -438,7 +441,16 @@ export function TranscriptionMenu({
     isPaused && ['in_call', 'transcribing'].includes(currentStatus);
   const isAwaitingAdmission = currentStatus === 'waiting_room';
 
-  const extensionMode = extAvailable;
+  // In-Room mode replaces the meeting-link / extension controls with the
+  // microphone controls. A bot or extension capture that is already running
+  // keeps its own panel so it can still be watched and stopped.
+  const { mode: meetingMode } = useMeetingMode();
+  const inRoomMode =
+    meetingMode === 'in_room' &&
+    !isActive &&
+    !(extAvailable && extConnection !== 'disconnected');
+
+  const extensionMode = extAvailable && !inRoomMode;
   const extAwaiting =
     extPromptPermission && extConnection !== 'connected';
   const effectivePhoneStatus = extensionMode
@@ -551,6 +563,9 @@ export function TranscriptionMenu({
     );
   };
 
+  // Same status colouring as the phone; a mic says the room is the source.
+  const TriggerIcon = inRoomMode ? Mic : Phone;
+
   const renderTrigger = () => {
     if (showActiveState && !extensionMode) {
       return (
@@ -573,7 +588,7 @@ export function TranscriptionMenu({
               $shouldPulse={shouldPulseYellow}
             />
           ) : (
-            <Phone size={18} className="phone-icon" />
+            <TriggerIcon size={18} className="phone-icon" />
           )}
         </CollapsedTriggerButton>
       );
@@ -585,7 +600,7 @@ export function TranscriptionMenu({
           renderMainButtonContent()
         ) : (
           <>
-            <Phone size={14} className="phone-icon" />
+            <TriggerIcon size={14} className="phone-icon" />
             Transcription
           </>
         )}
@@ -741,12 +756,22 @@ export function TranscriptionMenu({
       <Popover.Content side="top" align="start" sideOffset={8}>
         <MenuContainer>
           <Text size="2" weight="medium">
-            {extensionMode ? 'Extension Transcription' : 'Meeting Transcription'}
+            {inRoomMode
+              ? 'In-Room Transcription'
+              : extensionMode
+                ? 'Extension Transcription'
+                : 'Meeting Transcription'}
           </Text>
 
-          {extensionMode ? renderExtensionPanel() : renderVexaPanel()}
+          {inRoomMode ? (
+            <InRoomTranscriptionPanel />
+          ) : extensionMode ? (
+            renderExtensionPanel()
+          ) : (
+            renderVexaPanel()
+          )}
 
-          {!playlistId && (
+          {!playlistId && !inRoomMode && (
             <Text size="1" color="gray">
               Select a {t.playlist.lower} to enable transcription
             </Text>

@@ -1549,3 +1549,50 @@ docker compose -f docker-compose.yml -f docker-compose.whisperlive.yml up whispe
 3. Load the extension, click **Transcribe via Extension** in DNA, grant the Meet
    tab permission from the popup, and watch the four handshakes turn the dot
    green while live transcripts appear in the DNA `TranscriptPanel`.
+
+## Meeting Modes and In-Room Transcription
+
+A review is held in one of two **meeting modes**:
+
+| Mode | Audio source |
+|------|--------------|
+| `video_conference` | A call, transcribed by the Vexa bot or the browser extension (everything above). |
+| `in_room` | Everyone is in one room; the DNA web app records a microphone and the backend transcribes it with WhisperLive. |
+
+In-room is opt-in and runs alongside the video-conference route rather than
+replacing it: `TRANSCRIPTION_PROVIDER` still selects the bot provider for the
+whole process, while the meeting mode is chosen per user and recorded per
+session.
+
+> **Status:** the mode, its configuration and the Settings control are in
+> place. In In-Room mode the transcription menu shows a microphone picker with
+> Start disabled; audio capture and the WhisperLive relay are not built yet.
+
+### How the mode is resolved
+
+1. `GET /transcription/capabilities` returns `meeting_modes` (what this
+   deployment offers) and `default_meeting_mode`. Clients read it at runtime,
+   so nothing about the mode is baked into the frontend build.
+2. Each user may save `meeting_mode` in their user settings (Settings →
+   Transcription → Meeting mode). An empty string means "follow the
+   deployment default". The control is hidden when the deployment does not
+   offer In-Room.
+3. The mode in effect is the saved choice if the deployment offers it,
+   otherwise the default (`resolveMeetingMode` in `@dna/core`).
+4. `Session.meeting_mode` records the mode when transcription starts (bot
+   dispatch stamps `video_conference`), so changing the setting later does not
+   relabel earlier sessions.
+
+### Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DNA_ENABLE_IN_ROOM_TRANSCRIPTION` | `false` | Offers the `in_room` meeting mode. |
+| `DNA_DEFAULT_MEETING_MODE` | `video_conference` | Mode for users who have not chosen one. `in_room` is ignored unless in-room is enabled. |
+| `WHISPERLIVE_URL` | `ws://whisperlive:9090` | WhisperLive server as the **backend** reaches it. Reserved for the in-room relay; not read yet. |
+
+`./bootstrap.sh` sets all three under **In-room transcription** (first-time
+setup and the settings menu). When `WHISPERLIVE_URL` is the bundled
+`ws://whisperlive:9090`, bootstrap adds `docker-compose.whisperlive.yml` to
+the stack; any other URL is treated as an external server and no local
+container is started.

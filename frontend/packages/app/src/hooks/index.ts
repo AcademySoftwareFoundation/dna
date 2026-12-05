@@ -47,6 +47,18 @@ export type {
   UseTranscriptionExtensionResult,
 } from './useTranscriptionExtension';
 
+export { useMeetingMode, useTranscriptionCapabilities } from './useMeetingMode';
+
+export {
+  useAudioInputDevices,
+  DEFAULT_AUDIO_INPUT,
+} from './useAudioInputDevices';
+export type {
+  AudioInputDevice,
+  AudioInputStatus,
+  UseAudioInputDevicesResult,
+} from './useAudioInputDevices';
+
 export { useProdtrackTabSync } from './useProdtrackTabSync';
 export type {
   UseProdtrackTabSyncParams,

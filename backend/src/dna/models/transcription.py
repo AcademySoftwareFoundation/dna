@@ -27,6 +27,18 @@ class Platform(str, Enum):
     ZOOM = "zoom"
 
 
+class MeetingMode(str, Enum):
+    """How a review meeting is held, which decides where its audio comes from.
+
+    ``video_conference``: a call transcribed by a meeting bot or the browser
+    extension. ``in_room``: everyone shares a room and DNA transcribes a
+    microphone captured in the web app.
+    """
+
+    VIDEO_CONFERENCE = "video_conference"
+    IN_ROOM = "in_room"
+
+
 class BotStatusEnum(str, Enum):
     """Bot lifecycle status values."""
 
@@ -233,3 +245,30 @@ DEFAULT_TRANSCRIPTION_LANGUAGES: list[TranscriptionLanguage] = [
     TranscriptionLanguage(code="hi", label="Hindi"),
     TranscriptionLanguage(code=AUTO_DETECT_LANGUAGE, label="Auto-detect"),
 ]
+
+
+class TranscriptionCapabilitiesResponse(BaseModel):
+    """Which meeting modes this deployment can transcribe."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "meeting_modes": ["video_conference", "in_room"],
+                    "default_meeting_mode": "video_conference",
+                }
+            ]
+        }
+    )
+
+    meeting_modes: list[MeetingMode] = Field(
+        ...,
+        description="Meeting modes available on this deployment. "
+        "`video_conference` is always present; `in_room` appears when "
+        "`DNA_ENABLE_IN_ROOM_TRANSCRIPTION` is on.",
+    )
+    default_meeting_mode: MeetingMode = Field(
+        ...,
+        description="Mode used for a user who has not chosen one in Settings "
+        "(`DNA_DEFAULT_MEETING_MODE`). Always one of `meeting_modes`.",
+    )

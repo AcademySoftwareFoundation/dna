@@ -4,7 +4,8 @@
 #
 # Bootstrap script for new contributors.
 # Checks prerequisites, copies example configs, installs frontend dependencies,
-# configures transcription (Vexa bot or browser extension + WhisperLive),
+# configures transcription (Vexa bot or browser extension + WhisperLive, and
+# optional in-room microphone transcription),
 # the session provider, the email provider, and starts the full DNA stack.
 #
 # Usage:
@@ -38,6 +39,11 @@ TRANSCRIPTION_ROUTE="vexa"
 # configure_extension_transcription and written to both the backend compose file
 # and the frontend .env; the user pastes the same value into the extension popup.
 EXTENSION_KEY=""
+
+# WhisperLive as the backend reaches it inside the compose network. In-room
+# transcription pointed anywhere else uses an external server, so the local
+# container is not started.
+WHISPERLIVE_LOCAL_URL="ws://whisperlive:9090"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -238,6 +244,34 @@ current_transcription_label() {
         echo "Vexa hosted"
     else
         echo "Vexa self-hosted"
+    fi
+}
+
+in_room_enabled() {
+    [[ "$(read_compose_value DNA_ENABLE_IN_ROOM_TRANSCRIPTION \
+        "$BACKEND_DIR/docker-compose.local.yml")" == "true" ]]
+}
+
+# True when in-room transcription is on and uses the bundled WhisperLive
+# container, i.e. the stack has to include docker-compose.whisperlive.yml.
+in_room_needs_local_whisperlive() {
+    in_room_enabled || return 1
+    local url
+    url="$(read_compose_value WHISPERLIVE_URL "$BACKEND_DIR/docker-compose.local.yml")"
+    [[ -z "$url" || "${url%/}" == "$WHISPERLIVE_LOCAL_URL" ]]
+}
+
+current_in_room_label() {
+    if ! in_room_enabled; then
+        echo "disabled"
+        return 0
+    fi
+    local mode
+    mode="$(read_compose_value DNA_DEFAULT_MEETING_MODE "$BACKEND_DIR/docker-compose.local.yml")"
+    if [[ "$mode" == "in_room" ]]; then
+        echo "enabled, default mode"
+    else
+        echo "enabled"
     fi
 }
 
@@ -803,6 +837,67 @@ apply_transcription_route() {
     fi
 }
 
+# ── step 4.5: in-room transcription ───────────────────────────────────────────
+
+# In-room transcription captures a microphone in the DNA web app and transcribes
+# it with WhisperLive. It is independent of the transcription route above: each
+# user picks Video Conference or In-Room under Settings → Transcription.
+configure_in_room_transcription() {
+    local compose="$BACKEND_DIR/docker-compose.local.yml"
+    local current="N" prompt="y/N" answer
+    if in_room_enabled; then
+        current="Y"
+        prompt="Y/n"
+    fi
+
+    echo ""
+    echo -e "${BOLD}In-room transcription${NC}"
+    echo "  For reviews held in one room with no video call: DNA records a"
+    echo "  microphone in the web app and transcribes it with WhisperLive."
+    echo "  This is in addition to the transcription route chosen above."
+    echo ""
+    read -r -p "  Enable in-room transcription? (${prompt}): " answer || answer=""
+    answer="${answer:-$current}"
+
+    case "$answer" in
+        y|Y|[yY][eE][sS]) ;;
+        *)
+            ensure_env_var "DNA_ENABLE_IN_ROOM_TRANSCRIPTION" "false" "$compose"
+            ensure_env_var "DNA_DEFAULT_MEETING_MODE" "video_conference" "$compose"
+            ok "In-room transcription disabled"
+            return 0
+            ;;
+    esac
+
+    local wl_default wl_url
+    wl_default="$(read_compose_value WHISPERLIVE_URL "$compose")"
+    wl_default="${wl_default:-$WHISPERLIVE_LOCAL_URL}"
+    echo ""
+    echo "  The DNA backend connects to WhisperLive. Keep ${WHISPERLIVE_LOCAL_URL}"
+    echo "  to run it locally in Docker, or enter the URL of an existing server."
+    read -r -p "  WhisperLive WebSocket URL [${wl_default}]: " wl_url || wl_url=""
+    wl_url="${wl_url:-$wl_default}"
+
+    local mode_choice mode="video_conference"
+    echo ""
+    echo "  Default meeting mode for users who have not chosen one in Settings:"
+    echo -e "  1) Video Conference  ${BOLD}(default)${NC}"
+    echo "  2) In-Room"
+    read -r -p "  Choice [1]: " mode_choice || mode_choice=""
+    case "$mode_choice" in
+        2|[iI]n*) mode="in_room" ;;
+    esac
+
+    ensure_env_var "DNA_ENABLE_IN_ROOM_TRANSCRIPTION" "true" "$compose"
+    ensure_env_var "WHISPERLIVE_URL" "$wl_url" "$compose"
+    ensure_env_var "DNA_DEFAULT_MEETING_MODE" "$mode" "$compose"
+    ok "In-room transcription enabled in backend/docker-compose.local.yml"
+    ok "WhisperLive URL set to ${wl_url}; default meeting mode ${mode}"
+    if [[ "${wl_url%/}" != "$WHISPERLIVE_LOCAL_URL" ]]; then
+        info "Using an external WhisperLive server; the local container will not be started."
+    fi
+}
+
 # ── step 5: production tracking provider ──────────────────────────────────────
 
 configure_prodtrack() {
@@ -1167,6 +1262,7 @@ start_full_stack() {
     [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.vexa.yml -f docker-compose.debug.yml)
     compose_files+=(-f docker-compose.local.yml)
     [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.local.vexa.yml)
+    in_room_needs_local_whisperlive && compose_files+=(-f docker-compose.whisperlive.yml)
 
     info "Starting the full DNA stack (first run builds containers — this may take a few minutes)..."
     (
@@ -1209,8 +1305,11 @@ print_summary() {
     echo "  Running services:"
     echo "    DNA API      →  http://localhost:8000"
     echo "    API Docs     →  http://localhost:8000/docs"
-    if [[ "$route" == "extension" ]]; then
+    if [[ "$route" == "extension" ]] || in_room_needs_local_whisperlive; then
         echo "    WhisperLive  →  ws://localhost:9090"
+    fi
+    if [[ "$route" == "extension" ]]; then
+        :
     elif [[ "$VEXA_HOSTED" == "true" ]]; then
         echo "    Vexa         →  $(read_compose_value VEXA_API_URL "$BACKEND_DIR/docker-compose.local.yml") (hosted)"
     else
@@ -1252,6 +1351,15 @@ print_summary() {
         echo "  Optional — browser-extension transcription route (instead of the Vexa bot):"
         echo "    Run ./bootstrap.sh and choose Transcription."
         echo "    Details: backend/docs/TRANSCRIPTION_PIPELINE.md"
+        echo ""
+    fi
+    if in_room_enabled; then
+        echo "  In-room transcription is enabled:"
+        echo "    In DNA, open Settings → Transcription and set Meeting mode to In-Room."
+        echo ""
+    else
+        echo "  Optional — in-room transcription (a microphone, no video call):"
+        echo "    Run ./bootstrap.sh and choose In-room transcription."
         echo ""
     fi
     local needs_attention=false
@@ -1364,12 +1472,19 @@ restart_backend_if_running() {
         [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.vexa.yml -f docker-compose.debug.yml)
         compose_files+=(-f docker-compose.local.yml)
         [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.local.vexa.yml)
+        in_room_needs_local_whisperlive && compose_files+=(-f docker-compose.whisperlive.yml)
     fi
 
     info "Restarting ${container} so it loads the updated settings..."
     (
         cd "$BACKEND_DIR"
         $compose_cmd "${compose_files[@]}" up -d --no-deps --force-recreate api
+        # Enabling in-room transcription on a running stack adds a service the
+        # api-only recreate above would not start.
+        if [[ "$route" != "extension" ]] && in_room_needs_local_whisperlive; then
+            info "Starting WhisperLive for in-room transcription (first run builds the image)..."
+            $compose_cmd "${compose_files[@]}" up -d --no-deps whisperlive
+        fi
     )
     ok "${container} restarted"
 }
@@ -1406,9 +1521,10 @@ change_settings() {
     echo ""
 
     while true; do
-        local llm_label route_label pt_label session_label email_label flags_label settings_choice
+        local llm_label route_label in_room_label pt_label session_label email_label flags_label settings_choice
         llm_label="$(current_llm_label)"
         route_label="$(current_transcription_label)"
+        in_room_label="$(current_in_room_label)"
         pt_label="$(current_prodtrack_label)"
         session_label="$(current_session_label)"
         email_label="$(current_email_label)"
@@ -1417,12 +1533,13 @@ change_settings() {
         echo -e "${BOLD}Settings${NC}"
         echo "  1) LLM provider            (${llm_label})"
         echo "  2) Transcription           (${route_label})"
-        echo "  3) Production tracking     (${pt_label})"
-        echo "  4) Sessions                (${session_label})"
-        echo "  5) Email                   (${email_label})"
-        echo "  6) Feature flags           (${flags_label})"
-        echo "  7) Reset"
-        echo "  8) Done"
+        echo "  3) In-room transcription   (${in_room_label})"
+        echo "  4) Production tracking     (${pt_label})"
+        echo "  5) Sessions                (${session_label})"
+        echo "  6) Email                   (${email_label})"
+        echo "  7) Feature flags           (${flags_label})"
+        echo "  8) Reset"
+        echo "  9) Done"
         echo ""
         if ! read -r -p "  Choice: " settings_choice; then
             echo ""
@@ -1444,22 +1561,26 @@ change_settings() {
                 remind_restart
                 ;;
             3)
-                configure_prodtrack
+                configure_in_room_transcription
                 remind_restart
                 ;;
             4)
-                configure_session_provider
+                configure_prodtrack
                 remind_restart
                 ;;
             5)
-                configure_email
+                configure_session_provider
                 remind_restart
                 ;;
             6)
+                configure_email
+                remind_restart
+                ;;
+            7)
                 configure_feature_flags
                 remind_restart
                 ;;
-            7|[rR]eset)
+            8|[rR]eset)
                 warn "Reset will delete these local configuration files:"
                 echo "    $BACKEND_DIR/docker-compose.local.yml"
                 echo "    $BACKEND_DIR/docker-compose.local.vexa.yml"
@@ -1484,13 +1605,13 @@ change_settings() {
                         ;;
                 esac
                 ;;
-            8|[dD]one|[qQ]|[qQ]uit)
+            9|[dD]one|[qQ]|[qQ]uit)
                 ok "No further changes."
                 restart_backend_if_running
                 return 0
                 ;;
             *)
-                warn "Enter 1-8."
+                warn "Enter 1-9."
                 ;;
         esac
         echo ""
@@ -1538,6 +1659,7 @@ main() {
         copy_config_files
         echo ""
         apply_transcription_route
+        configure_in_room_transcription
         configure_llm
         configure_prodtrack
         configure_session_provider
