@@ -132,9 +132,14 @@ def session_expires_at(expires_in: Optional[int]) -> Optional[datetime]:
     )
 
 
+def auth_provider_name() -> str:
+    """The configured auth provider: ``none``, ``google`` or ``shotgrid``."""
+    return os.getenv("AUTH_PROVIDER", "none").lower()
+
+
 def get_auth_provider() -> AuthProviderBase:
     """Factory function to get the configured auth provider."""
-    provider = os.getenv("AUTH_PROVIDER", "none").lower()
+    provider = auth_provider_name()
 
     if provider == "none":
         from dna.auth_providers.noop_auth_provider import NoopAuthProvider

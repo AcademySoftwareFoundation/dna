@@ -105,6 +105,16 @@ out every open tab of the web app.
   `SHOTGRID_URL` and the script account, and list the frontend origin in
   `CORS_ALLOWED_ORIGINS` (credentials are allowed only for explicit origins).
 
+With any sign-in other than `none`, the backend **refuses to start** when
+`CORS_ALLOWED_ORIGINS` is `*` (or unset on Cloud Run), when
+`REFRESH_COOKIE_SAMESITE` is neither `strict` nor `none`, and when extension
+transcription is on without a `DNA_EXTENSION_KEY`. Keep the cookie `strict`
+whenever the frontend and API share a site. Use `none` only when they do not,
+such as two `run.app` hosts: the CSRF header and the explicit CORS list then
+keep other sites from using the cookie, and the backend logs a warning.
+Behind a TLS-terminating proxy, make the proxy set `X-Forwarded-Proto`
+itself rather than pass the client's value, because HSTS follows it.
+
 There are no DNA API keys or service accounts. A token always represents a
 person, and that person must exist in the production tracking system.
 
@@ -125,12 +135,24 @@ accordingly (`backend/docs/SHOTGRID_SETUP.md`).
 DNA's own data (draft notes, glossaries, playlist metadata, transcripts) is
 keyed by ShotGrid ids. Under ShotGrid sign-in, DNA first checks that the
 caller can see the playlist or project in ShotGrid, and answers `403`
-otherwise; results are cached for 60 seconds per user. Routes keyed by a
+otherwise. Routes keyed by a
 meeting id (bot status, stop bot, transcript) check the playlist that
 dispatched the bot, and answer `404` for a meeting DNA has no record of.
 
+Because DNA remembers a successful token check and a successful access check
+for up to 60 seconds (`AUTH_TOKEN_CACHE_SECONDS`, `ACCESS_CHECK_CACHE_SECONDS`),
+a user who is deactivated, or removed from a playlist or project, keeps
+working for up to that long, and receives its real-time events. A stolen
+access token works until ShotGrid expires it, about 10 minutes on a standard
+site: signing out does not revoke it, because ShotGrid offers no way to.
+Lower the two settings to shorten the first window; it costs more calls to
+ShotGrid.
+
 Draft `attachment_ids` must be the UUIDs that `POST /api/attachments`
-returns; anything else is rejected with `422`.
+returns; anything else is rejected with `422`. A staged file belongs to the
+user who uploaded it: only that user can read or delete it (anyone else gets
+`404`), and publishing attaches a file to a note only when the note's author
+staged it.
 
 When DNA publishes a note it impersonates the draft owner with
 `sudo_as_login`, so the Note shows that person as author. The draft owner's
@@ -152,12 +174,15 @@ Many endpoints also take a `user_email` in the path or body. That value is
 | `/users/{user_email}/settings`, `/users/{user_email}/qc-checks`, `/users/{user_email}/qc-checks/{check_id}`, `/projects/user/{user_email}`, `PUT` draft note, `generate-note` | The caller | `403 Forbidden` |
 | Reading and deleting draft notes, `publish-notes`, `run-qc-checks`, `/users/{user_email}` | **Data**: the owner of the draft or the person to look up | Not checked against the caller |
 
-:::warning Any authenticated user can publish any draft owner's drafts
-A dailies review is collaborative, so the web app reads everyone's drafts in
-a playlist and can publish them all at once, each in its owner's name. Only
-the owner can write their draft, so nobody can put words in someone else's
-note. Your tool should pass the real reviewer's email on every draft and
-must never hand its token to an untrusted client.
+:::warning Any playlist member can publish or delete another person's draft
+A dailies review is collaborative: the web app reads everyone's drafts in a
+playlist, a lead publishes them all at once, each in its owner's name, and
+reviewers can delete drafts from the notes panel. Only the owner can write
+their draft, so nobody can put words in someone else's note. But anyone who
+can see the playlist can publish that draft, at a time of their choosing, or
+delete it. Treat membership of a playlist as trust among its members. Your
+tool should pass the real reviewer's email on every draft and must never
+hand its token to an untrusted client.
 :::
 
 ## WebSockets
@@ -169,11 +194,14 @@ must never hand its token to an untrusted client.
   `AUTH_PROVIDER=none` no message is needed. Under ShotGrid sign-in, an
   event tied to a playlist (transcripts, bot status, in-review changes) is
   sent only to users who can see that playlist in ShotGrid; if that cannot
-  be confirmed, the event is not sent.
+  be confirmed, the event is not sent. An event that names no playlist is
+  sent to no signed-in user.
 - **`/transcription/extension/ingest`** (inbound transcripts) authenticates
   with query parameters, because the extension cannot send a first message
   before streaming: `token` is validated exactly like a bearer token, and
-  `key` must equal `DNA_EXTENSION_KEY` when that variable is set. Failures
+  `key` must equal `DNA_EXTENSION_KEY`, which has to be set while extension
+  transcription is on (the backend refuses to start without it when sign-in
+  is on). Failures
   close the socket with code `1008` and a reason of `unauthorized` or
   `invalid extension key`. Each transcript frame is stored only if the
   caller can see its `playlist_id`; otherwise the socket answers

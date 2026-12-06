@@ -246,6 +246,45 @@ describe('ProjectSelector on page load', () => {
     expect(screen.queryByText(/Select a playlist/i)).toBeNull();
   });
 
+  it('starts at the project chooser after a fresh sign-in', async () => {
+    saveSelectedPlaylist('artist@studio.com', '85', '9');
+    state.isAuthenticated = false;
+    const onSelectionComplete = vi.fn();
+    const { rerender } = render(
+      <ProjectSelector onSelectionComplete={onSelectionComplete} />
+    );
+
+    state.isAuthenticated = true;
+    rerender(<ProjectSelector onSelectionComplete={onSelectionComplete} />);
+
+    expect(await screen.findByText(/Select a project/i)).toBeInTheDocument();
+    expect(onSelectionComplete).not.toHaveBeenCalled();
+    expect(localStorage.getItem(STORAGE_KEYS.PROJECT)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.PLAYLIST)).toBeNull();
+  });
+
+  it('keeps its place when the session is restored on reload', async () => {
+    saveSelectedPlaylist('artist@studio.com', '85', '9');
+    state.isAuthenticated = false;
+    state.isAuthLoading = true;
+    const onSelectionComplete = vi.fn();
+    const { rerender } = render(
+      <ProjectSelector onSelectionComplete={onSelectionComplete} />
+    );
+
+    state.isAuthenticated = true;
+    state.isAuthLoading = false;
+    rerender(<ProjectSelector onSelectionComplete={onSelectionComplete} />);
+
+    await waitFor(() =>
+      expect(onSelectionComplete).toHaveBeenCalledWith(
+        PROJECT,
+        PLAYLISTS[1],
+        'artist@studio.com'
+      )
+    );
+  });
+
   it('shows the chooser while playlists load when nothing was saved', () => {
     state.playlists = undefined;
     render(<ProjectSelector onSelectionComplete={vi.fn()} />);

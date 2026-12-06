@@ -131,5 +131,5 @@ in the chain as long as the data upstream exists.
 | `PRODTRACK_PROVIDER` | `shotgrid` (default) or `mock`. The mock is **read-only**: publish and status writes raise. |
 | `DNA_ENABLE_TRANSCRIPT_PUBLISH` | Enables `publish-transcript`; otherwise it returns 404. |
 | `DNA_ENABLE_EXTENSION_TRANSCRIPTION` | Enables the extension ingest socket and its `/health` probe. |
-| `DNA_EXTENSION_KEY` | Shared key the ingest socket requires when set. |
+| `DNA_EXTENSION_KEY` | Shared key the ingest socket requires. Must be set while extension transcription is on and sign-in is enabled, or the backend does not start. |
 | `DISABLE_DOCS` | Hides `/docs`, `/redoc` and `/openapi.json` on the server. |

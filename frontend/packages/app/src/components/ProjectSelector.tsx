@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import styled from 'styled-components';
 import { Button, Flex, Select, Spinner } from '@radix-ui/themes';
 import { Playlist, Project } from '@dna/core';
@@ -222,10 +222,15 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
   const userEmail = user?.email || null;
 
+  // Set once the sign-in form has been shown. A user who signs in starts from
+  // the project chooser; a session restored on reload keeps its place.
+  const signInShown = useRef(false);
+
   useEffect(() => {
     if (!isAuthenticated || !userEmail) {
       // Keep the loader while a saved session restores; once the sign-in
       // form is shown, keep it during a login attempt so errors can show.
+      if (!isAuthLoading) signInShown.current = true;
       setStep((current) =>
         isAuthLoading && current === 'loading' ? 'loading' : 'signin'
       );
@@ -234,6 +239,15 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
     if (isAuthLoading) {
       setStep('loading');
+      return;
+    }
+
+    if (signInShown.current) {
+      signInShown.current = false;
+      clearStoredSelection();
+      setSelectedProject(null);
+      setSelectedPlaylistId('');
+      setStep('project');
       return;
     }
 

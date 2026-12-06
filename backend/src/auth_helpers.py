@@ -22,6 +22,7 @@ from dna.auth_providers.auth_provider_base import (
     AuthSession,
     AuthUpstreamError,
     IdentityMismatchError,
+    auth_provider_name,
     get_auth_provider,
 )
 from dna.models import AuthLoginRequest, AuthPrincipalResponse, AuthSessionResponse
@@ -60,13 +61,9 @@ def get_token_cache() -> TTLCache[AuthPrincipal]:
     )
 
 
-def _auth_provider_type() -> str:
-    return os.getenv("AUTH_PROVIDER", "none").lower()
-
-
 def auth_enabled() -> bool:
     """Whether requests must be authenticated (``AUTH_PROVIDER`` is not none)."""
-    return _auth_provider_type() != "none"
+    return auth_provider_name() != "none"
 
 
 def _validate_token_cached(
@@ -76,7 +73,7 @@ def _validate_token_cached(
 
     Only successes are cached, and never past the token's own expiry.
     """
-    if _auth_provider_type() == "none":
+    if auth_provider_name() == "none":
         return auth_provider.validate_token(token)
 
     key = hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -139,7 +136,7 @@ def get_current_user(
     anonymous principal for local development. When a bearer token is present
     under none, identity is enforced only if X-User-Id is also present.
     """
-    auth_provider_type = _auth_provider_type()
+    auth_provider_type = auth_provider_name()
     x_user_id = request.headers.get("x-user-id")
 
     if auth_provider_type == "none" and (
@@ -267,19 +264,13 @@ def authenticate_ws_token(token: Optional[str]) -> Optional[str]:
     HTTPBearer/Depends flow or identity headers. Returns ``None`` when
     authentication fails.
     """
-    auth_provider = get_auth_provider_cached()
-
-    if _auth_provider_type() == "none":
+    if auth_provider_name() == "none":
         if token:
-            return auth_provider.get_user_email(token)
+            return get_auth_provider_cached().get_user_email(token)
         return "anonymous@localhost"
 
-    if not token:
-        return None
-
-    try:
-        principal = _validate_token_cached(auth_provider, token)
-    except (AuthUpstreamError, ValueError):
+    principal = authenticate_ws_principal(token)
+    if principal is None:
         return None
 
     if isinstance(principal, AuthPrincipal):
@@ -295,10 +286,17 @@ def authenticate_ws_token(token: Optional[str]) -> Optional[str]:
 # -----------------------------------------------------------------------------
 
 
-def _refresh_cookie_settings() -> dict[str, Any]:
+def refresh_cookie_settings() -> dict[str, Any]:
+    """Attributes of the refresh cookie, from the environment.
+
+    ``strict`` keeps the cookie off every cross-site request. ``none`` is for
+    a frontend and API on different sites, such as two ``run.app`` hosts; the
+    CSRF header and the explicit CORS list then keep other sites out. ``lax``
+    offers nothing either needs, so it is refused.
+    """
     samesite = os.getenv("REFRESH_COOKIE_SAMESITE", "strict").lower()
-    if samesite not in ("strict", "lax", "none"):
-        raise ValueError("REFRESH_COOKIE_SAMESITE must be strict, lax or none")
+    if samesite not in ("strict", "none"):
+        raise ValueError("REFRESH_COOKIE_SAMESITE must be strict or none")
     secure = os.getenv("REFRESH_COOKIE_SECURE", "true").lower() != "false"
     if samesite == "none" and not secure:
         raise ValueError("REFRESH_COOKIE_SAMESITE=none requires a Secure cookie")
@@ -316,12 +314,12 @@ def _set_refresh_cookie(response: Response, session: AuthSession) -> None:
             REFRESH_COOKIE_NAME,
             session.refresh_token,
             max_age=REFRESH_COOKIE_MAX_AGE,
-            **_refresh_cookie_settings(),
+            **refresh_cookie_settings(),
         )
 
 
 def _clear_refresh_cookie(response: Response) -> None:
-    response.delete_cookie(REFRESH_COOKIE_NAME, **_refresh_cookie_settings())
+    response.delete_cookie(REFRESH_COOKIE_NAME, **refresh_cookie_settings())
 
 
 def _require_csrf_header(request: Request) -> None:
@@ -370,7 +368,7 @@ def auth_login(
     "/auth/refresh",
     summary="Refresh an access token",
     description=(
-        f"Exchange the refresh cookie for a new access token and a new refresh "
+        "Exchange the refresh cookie for a new access token and a new refresh "
         f"cookie. Requires the `{CSRF_HEADER}: 1` header."
     ),
     response_model=AuthSessionResponse,

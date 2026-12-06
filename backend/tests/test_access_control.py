@@ -15,11 +15,39 @@ from unittest import mock
 
 import pytest
 from fastapi import HTTPException
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from dna.models.draft_note import DraftNoteUpdate
 from tests.auth_support import ARTIST, HEADERS
+
+
+def _declared_access_checks(route):
+    return {dependency.dependency.__name__ for dependency in route.dependencies}
+
+
+def test_playlist_and_project_routes_declare_an_access_check(app):
+    """A new route taking a playlist or project id must say who may use it.
+
+    Without this, a forgotten check passes ``@with_auth`` and every other test.
+    """
+    import main
+
+    expected = {
+        "playlist_id": main.require_playlist_access.__name__,
+        "project_id": main.require_project_access.__name__,
+    }
+    missing = sorted(
+        f"{method} {route.path}"
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for param, check in expected.items()
+        if param in route.param_convertors
+        and check not in _declared_access_checks(route)
+        for method in route.methods
+    )
+    assert not missing, f"Routes without an access check: {missing}"
 
 
 @pytest.fixture
@@ -260,6 +288,129 @@ def test_publish_never_touches_a_path_from_a_stored_attachment_id(
     script_provider.attach_file_to_note.assert_not_called()
 
 
+def _bearer(email):
+    return {"Authorization": f"Bearer {email}"}
+
+
+@pytest.fixture
+def attachment_store(monkeypatch, tmp_path):
+    import main
+
+    monkeypatch.setenv("AUTH_PROVIDER", "none")
+    monkeypatch.setattr(main, "ATTACHMENT_STORE_DIR", tmp_path / "store")
+    (tmp_path / "store").mkdir()
+    return tmp_path / "store"
+
+
+def _stage_attachment(client, email):
+    response = client.post(
+        "/api/attachments",
+        files={"file": ("paintover.png", b"png", "image/png")},
+        headers=_bearer(email),
+    )
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
+def test_staged_attachment_is_only_for_its_uploader(client, attachment_store):
+    attachment_id = _stage_attachment(client, "a@b.com")
+    url = f"/api/attachments/{attachment_id}"
+
+    assert client.get(url, headers=_bearer("a@b.com")).status_code == 200
+    assert client.get(url, headers=_bearer("c@d.com")).status_code == 404
+    assert client.delete(url, headers=_bearer("c@d.com")).status_code == 404
+    assert (attachment_store / attachment_id / "paintover.png").exists()
+
+    assert client.delete(url, headers=_bearer("a@b.com")).status_code == 200
+    assert not (attachment_store / attachment_id).exists()
+    assert not (attachment_store / f"{attachment_id}.owner").exists()
+
+
+def test_attachment_owner_is_matched_ignoring_case(client, attachment_store):
+    attachment_id = _stage_attachment(client, "Artist@Studio.com")
+    response = client.get(
+        f"/api/attachments/{attachment_id}", headers=_bearer("artist@studio.com")
+    )
+    assert response.status_code == 200
+
+
+def test_failed_upload_leaves_nothing_behind(client, attachment_store, monkeypatch):
+    import main
+
+    def disk_full(*_args):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(main.shutil, "copyfileobj", disk_full)
+
+    with pytest.raises(OSError):
+        _stage_attachment(client, "a@b.com")
+
+    assert list(attachment_store.iterdir()) == []
+
+
+def test_attachment_with_no_owner_record_is_refused(client, attachment_store):
+    staged_before_owners_were_recorded = attachment_store / UUID
+    staged_before_owners_were_recorded.mkdir()
+    (staged_before_owners_were_recorded / "old.png").write_bytes(b"png")
+
+    response = client.get(f"/api/attachments/{UUID}", headers=_bearer("a@b.com"))
+
+    assert response.status_code == 404
+
+
+def _publish_draft(client, storage, script_provider, attachment_ids, publisher):
+    from dna.models.draft_note import DraftNote
+
+    now = datetime.now(timezone.utc)
+    draft = DraftNote(
+        _id="d1",
+        user_email="a@b.com",
+        playlist_id="10",
+        version_id="100",
+        content="note",
+        attachment_ids=attachment_ids,
+        updated_at=now,
+        created_at=now,
+    )
+    storage.get_draft_notes_for_playlist = mock.AsyncMock(return_value=[draft])
+    storage.upsert_draft_note = mock.AsyncMock()
+    script_provider.publish_note.return_value = "555"
+    script_provider.get_entity.return_value = None
+    response = client.post(
+        "/playlists/10/publish-notes",
+        json={
+            "user_email": publisher,
+            "targets": [{"user_email": "a@b.com", "version_id": "100"}],
+        },
+        headers=_bearer(publisher),
+    )
+    script_provider.publish_note.assert_called_once()  # publishing really ran
+    return response
+
+
+def test_publish_uploads_the_authors_attachment_for_any_publisher(
+    client, attachment_store, storage, script_provider
+):
+    attachment_id = _stage_attachment(client, "a@b.com")
+
+    _publish_draft(client, storage, script_provider, [attachment_id], "lead@b.com")
+
+    script_provider.attach_file_to_note.assert_called_once()
+    assert not (attachment_store / attachment_id).exists()
+
+
+def test_publish_skips_an_attachment_someone_else_staged(
+    client, attachment_store, storage, script_provider
+):
+    """Ids show on drafts, so A could name B's file on A's own draft."""
+    colleagues_file = _stage_attachment(client, "c@d.com")
+
+    _publish_draft(client, storage, script_provider, [colleagues_file], "a@b.com")
+
+    script_provider.attach_file_to_note.assert_not_called()
+    assert (attachment_store / colleagues_file / "paintover.png").exists()
+
+
 @pytest.mark.parametrize(
     "method,path",
     [
@@ -334,13 +485,60 @@ def test_broadcast_filters_by_playlist_access():
         await manager.broadcast(
             {"type": "bot.status_changed", "payload": {"playlist_id": "46"}}
         )
-        await manager.broadcast({"type": "bot.status_changed", "payload": {}})
         return sees_45, sees_none, unfiltered
 
     sees_45, sees_none, unfiltered = asyncio.run(scenario())
-    assert sees_45.send_text.call_count == 2  # playlist 45 + unscoped event
-    assert sees_none.send_text.call_count == 1  # only the unscoped event
-    assert unfiltered.send_text.call_count == 3
+    assert sees_45.send_text.call_count == 1  # playlist 45, not 46
+    assert sees_none.send_text.call_count == 0
+    assert unfiltered.send_text.call_count == 2
+
+
+def test_broadcast_drops_an_event_with_no_playlist_for_signed_in_sockets():
+    from dna.events.event_publisher import WebSocketManager
+
+    async def scenario():
+        manager = WebSocketManager()
+        signed_in, auth_off = _socket(), _socket()
+
+        async def sees_everything(playlist_id):
+            return True
+
+        await manager.connect(signed_in, accept=False, can_see_playlist=sees_everything)
+        await manager.connect(auth_off, accept=False)
+
+        await manager.broadcast({"type": "bot.status_changed", "payload": {}})
+        return signed_in, auth_off
+
+    signed_in, auth_off = asyncio.run(scenario())
+    assert signed_in.send_text.call_count == 0
+    assert auth_off.send_text.call_count == 1
+
+
+def test_stopping_a_bot_names_its_playlist_in_the_event(
+    client, monkeypatch, storage, transcription
+):
+    from dna.events import get_event_publisher
+
+    monkeypatch.setenv("AUTH_PROVIDER", "none")
+    storage.get_playlist_metadata_by_meeting_id = mock.AsyncMock(
+        return_value=SimpleNamespace(playlist_id="45")
+    )
+    publisher = get_event_publisher()
+    seen = []
+
+    async def record(event_type, payload):
+        seen.append(payload)
+
+    unsubscribe = publisher.subscribe_all(record)
+    try:
+        response = client.delete(
+            "/transcription/bot/google_meet/abc-defg-hij", headers=_bearer("a@b.com")
+        )
+    finally:
+        unsubscribe()
+
+    assert response.status_code == 200
+    assert [payload["playlist_id"] for payload in seen] == ["45"]
 
 
 def test_broadcast_fails_closed_when_check_errors():

@@ -149,9 +149,7 @@ class ShotgridAuthProvider(AuthProviderBase):
         return record
 
     def _current_user(self, token: str) -> dict[str, Any]:
-        url = (
-            f"{self.site_url}/api/v1.1/entity/human_users/me" f"?fields={_USER_FIELDS}"
-        )
+        url = f"{self.site_url}/api/v1.1/entity/human_users/me?fields={_USER_FIELDS}"
         payload = self._get_json(url, token)
         record = self._record_from_jsonapi(payload)
         if not record or not record.get("email"):

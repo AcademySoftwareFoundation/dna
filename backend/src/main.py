@@ -22,6 +22,7 @@ from auth_helpers import (
 )
 from auth_helpers import router as auth_router
 from auth_helpers import with_auth
+from deployment_checks import check_auth_settings
 from fastapi import (
     Depends,
     FastAPI,
@@ -40,7 +41,7 @@ from shotgun_api3 import Fault as SGFault
 
 from dna.auth.email import emails_match
 from dna.auth.ttl_cache import TTLCache
-from dna.auth_providers.auth_provider_base import AuthPrincipal
+from dna.auth_providers.auth_provider_base import AuthPrincipal, auth_provider_name
 from dna.cors_settings import get_cors_middleware_kwargs
 from dna.events import EventType, get_event_publisher
 from dna.glossary_config import (
@@ -382,7 +383,7 @@ def user_scoped_prodtrack_enabled() -> bool:
     script account.
     """
     return (
-        os.getenv("AUTH_PROVIDER", "none").lower() == "shotgrid"
+        auth_provider_name() == "shotgrid"
         and os.getenv("PRODTRACK_PROVIDER", "shotgrid") == "shotgrid"
     )
 
@@ -514,14 +515,19 @@ async def _require_meeting_access(
     current_user: AuthPrincipal,
     meeting_id: str,
     storage: StorageProviderBase,
-) -> None:
-    """Check access through the playlist that dispatched the meeting's bot."""
-    if not user_scoped_prodtrack_enabled():
-        return
+) -> Optional[str]:
+    """Check access through the playlist that dispatched the meeting's bot.
+
+    Returns that playlist's id, or None when no playlist is known and access
+    is not scoped per user.
+    """
     metadata = await storage.get_playlist_metadata_by_meeting_id(meeting_id)
-    if metadata is None:
-        raise HTTPException(status_code=404, detail="Meeting not found")
-    await _require_playlist_access_async(current_user, str(metadata.playlist_id))
+    playlist_id = None if metadata is None else str(metadata.playlist_id)
+    if user_scoped_prodtrack_enabled():
+        if playlist_id is None:
+            raise HTTPException(status_code=404, detail="Meeting not found")
+        await _require_playlist_access_async(current_user, playlist_id)
+    return playlist_id
 
 
 async def _require_playlist_access_async(
@@ -589,6 +595,7 @@ async def _run_startup_checks() -> None:
 @app.on_event("startup")
 async def startup_event():
     """Initialize services on startup."""
+    check_auth_settings(extension_transcription=_extension_transcription_enabled())
     await _run_startup_checks()
     service = get_transcription_service()
     await service.init_providers()
@@ -685,6 +692,45 @@ def _attachment_dir(attachment_id: str) -> Path:
     return ATTACHMENT_STORE_DIR / attachment_id
 
 
+def _attachment_owner_path(attachment_id: str) -> Path:
+    """File naming who staged an attachment.
+
+    It sits beside the attachment's directory, not in it, so no client-chosen
+    file name can overwrite it.
+    """
+    return ATTACHMENT_STORE_DIR / f"{attachment_id}.owner"
+
+
+def _owns_attachment(attachment_id: str, email: str) -> bool:
+    """Whether ``email`` staged the attachment. Unowned files belong to no one."""
+    if not is_attachment_id(attachment_id):
+        return False
+    try:
+        owner = _attachment_owner_path(attachment_id).read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return emails_match(owner, email)
+
+
+def _own_attachment_dir(attachment_id: str, current_user: AuthPrincipal) -> Path:
+    """Directory of the caller's own staged attachment.
+
+    Anyone else's is a 404, so its existence is not revealed.
+    """
+    attachment_dir = _attachment_dir(attachment_id)
+    if not attachment_dir.exists() or not _owns_attachment(
+        attachment_id, current_user.email
+    ):
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    return attachment_dir
+
+
+def _discard_attachment(attachment_id: str) -> None:
+    """Remove a staged attachment and its owner record."""
+    shutil.rmtree(_attachment_dir(attachment_id), ignore_errors=True)
+    _attachment_owner_path(attachment_id).unlink(missing_ok=True)
+
+
 @app.post(
     "/api/attachments",
     tags=["Attachments"],
@@ -692,7 +738,9 @@ def _attachment_dir(attachment_id: str) -> Path:
     description=(
         "Store an uploaded file on the backend and return an attachment ID. "
         "Put the ID in a draft note's `attachment_ids`; publishing the note "
-        "uploads the file to the tracking provider and removes the staged copy."
+        "uploads the file to the tracking provider and removes the staged copy. "
+        "Only the user who staged a file can read or delete it, and publishing "
+        "attaches it only to that user's own draft."
     ),
     responses={
         200: {
@@ -710,10 +758,10 @@ def _attachment_dir(attachment_id: str) -> Path:
 )
 @with_auth
 async def upload_attachment(
-    _: CurrentUserDep,
+    current_user: CurrentUserDep,
     file: UploadFile = File(...),
 ) -> dict:
-    """Save an uploaded file and return its attachment ID."""
+    """Save an uploaded file for the caller and return its attachment ID."""
     attachment_id = str(uuid.uuid4())
     dest_dir = ATTACHMENT_STORE_DIR / attachment_id
     dest_dir.mkdir(parents=True)
@@ -723,8 +771,16 @@ async def upload_attachment(
     if filename in ("", ".", ".."):
         filename = "attachment"
     dest_path = dest_dir / filename
-    with dest_path.open("wb") as f:
-        shutil.copyfileobj(file.file, f)
+    try:
+        _attachment_owner_path(attachment_id).write_text(
+            current_user.email, encoding="utf-8"
+        )
+        with dest_path.open("wb") as f:
+            shutil.copyfileobj(file.file, f)
+    except OSError:
+        # Do not leave a half-written upload behind (e.g. a full disk).
+        _discard_attachment(attachment_id)
+        raise
     return {"id": attachment_id, "filename": filename}
 
 
@@ -732,15 +788,16 @@ async def upload_attachment(
     "/api/attachments/{attachment_id}",
     tags=["Attachments"],
     summary="Retrieve a staged attachment",
+    description="Return a file the caller staged. Another user's attachment is a 404.",
     response_class=FileResponse,
     responses=error_responses(404),
 )
 @with_auth
-async def get_attachment(attachment_id: str, _: CurrentUserDep) -> FileResponse:
-    """Return the image file for a staged attachment by ID."""
-    attachment_dir = _attachment_dir(attachment_id)
-    if not attachment_dir.exists():
-        raise HTTPException(status_code=404, detail="Attachment not found")
+async def get_attachment(
+    attachment_id: str, current_user: CurrentUserDep
+) -> FileResponse:
+    """Return the image file of the caller's staged attachment."""
+    attachment_dir = _own_attachment_dir(attachment_id, current_user)
     files = list(attachment_dir.iterdir())
     if not files:
         raise HTTPException(status_code=404, detail="Attachment not found")
@@ -754,6 +811,7 @@ async def get_attachment(attachment_id: str, _: CurrentUserDep) -> FileResponse:
     "/api/attachments/{attachment_id}",
     tags=["Attachments"],
     summary="Delete a staged attachment",
+    description="Delete a file the caller staged. Another user's attachment is a 404.",
     responses={
         200: {
             "description": "Attachment deleted",
@@ -767,12 +825,10 @@ async def get_attachment(attachment_id: str, _: CurrentUserDep) -> FileResponse:
     },
 )
 @with_auth
-async def delete_attachment(attachment_id: str, _: CurrentUserDep) -> dict:
-    """Delete a staged attachment by ID."""
-    attachment_dir = _attachment_dir(attachment_id)
-    if not attachment_dir.exists():
-        raise HTTPException(status_code=404, detail="Attachment not found")
-    shutil.rmtree(attachment_dir)
+async def delete_attachment(attachment_id: str, current_user: CurrentUserDep) -> dict:
+    """Delete the caller's staged attachment."""
+    _own_attachment_dir(attachment_id, current_user)
+    _discard_attachment(attachment_id)
     return {"deleted": attachment_id}
 
 
@@ -1644,14 +1700,19 @@ async def publish_notes(
 
     from datetime import datetime, timezone
 
-    def _upload_attachments(sg_note_id: str, attachment_ids: list[str]) -> None:
-        """Upload staged attachment files to a ShotGrid note and clean up local files."""
+    def _upload_attachments(
+        sg_note_id: str, attachment_ids: list[str], author_email: str
+    ) -> None:
+        """Upload the author's staged files to a ShotGrid note and remove them."""
         for attachment_id in attachment_ids:
-            # Drafts saved before ids were validated may hold any string.
-            if not is_attachment_id(attachment_id):
-                logger.warning("Skipping invalid attachment id on a draft")
+            # The draft is visible to the playlist, so an id on it may name
+            # a file someone else staged; only the author's own go up.
+            if not _owns_attachment(attachment_id, author_email):
+                logger.warning(
+                    "Skipping an attachment the draft's author did not stage"
+                )
                 continue
-            attachment_dir = ATTACHMENT_STORE_DIR / attachment_id
+            attachment_dir = _attachment_dir(attachment_id)
             if not attachment_dir.exists():
                 continue
             files = list(attachment_dir.iterdir())
@@ -1663,7 +1724,7 @@ async def publish_notes(
                 file_path=str(file_path),
                 display_name=file_path.name,
             )
-            shutil.rmtree(attachment_dir)
+            _discard_attachment(attachment_id)
 
     for note in notes_to_publish:
         try:
@@ -1714,7 +1775,9 @@ async def publish_notes(
                         continue
 
                 if note.attachment_ids:
-                    _upload_attachments(note.published_note_id, note.attachment_ids)
+                    _upload_attachments(
+                        note.published_note_id, note.attachment_ids, note.user_email
+                    )
 
                 republished_count += 1
                 update_data = DraftNoteUpdate(
@@ -1763,7 +1826,7 @@ async def publish_notes(
                 )
 
             if note.attachment_ids:
-                _upload_attachments(note_id, note.attachment_ids)
+                _upload_attachments(note_id, note.attachment_ids, note.user_email)
 
             # Update draft note as published (clear attachment_ids after upload)
             update_data = DraftNoteUpdate(
@@ -2642,7 +2705,7 @@ async def stop_bot(
     current_user: CurrentUserDep,
 ) -> bool:
     """Stop a transcription bot."""
-    await _require_meeting_access(current_user, meeting_id, storage)
+    playlist_id = await _require_meeting_access(current_user, meeting_id, storage)
     try:
         event_publisher = get_event_publisher()
         await event_publisher.publish(
@@ -2650,6 +2713,7 @@ async def stop_bot(
             {
                 "platform": platform.value,
                 "meeting_id": meeting_id,
+                "playlist_id": playlist_id,
                 "status": "stopping",
             },
         )

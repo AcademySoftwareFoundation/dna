@@ -163,6 +163,31 @@ class TestOnVexaEvent:
         )
 
     @pytest.mark.asyncio
+    async def test_status_events_name_the_meetings_playlist(
+        self, service, mock_event_publisher
+    ):
+        """Vexa names a meeting; clients are only sent playlists they can see."""
+        service._meeting_to_playlist["google_meet:x"] = "45"
+        payload = {"status": "completed", "platform": "google_meet", "meeting_id": "x"}
+
+        await service._on_vexa_event("bot.status_changed", payload)
+
+        published = [call[0][1] for call in mock_event_publisher.publish.call_args_list]
+        assert [p["playlist_id"] for p in published] == ["45", "45"]
+
+    @pytest.mark.asyncio
+    async def test_status_event_for_an_unknown_meeting_is_left_as_is(
+        self, service, mock_event_publisher
+    ):
+        payload = {"status": "in_meeting", "platform": "google_meet", "meeting_id": "y"}
+
+        await service._on_vexa_event("bot.status_changed", payload)
+
+        mock_event_publisher.publish.assert_called_once_with(
+            EventType.BOT_STATUS_CHANGED, payload
+        )
+
+    @pytest.mark.asyncio
     async def test_publishes_completed_on_status_completed(
         self, service, mock_event_publisher
     ):

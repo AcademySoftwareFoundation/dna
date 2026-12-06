@@ -91,9 +91,7 @@ PARAM_DESCRIPTIONS: dict[str, str] = {
 _ERROR_DESCRIPTIONS: dict[int, str] = {
     400: "Rejected by the production tracking or transcription provider",
     401: "Missing or invalid bearer token",
-    403: (
-        "Not permitted: another user's data, or the tracking system denied " "access"
-    ),
+    403: "Not permitted: another user's data, or the tracking system denied access",
     404: "Not found",
     409: "Conflicts with the current state (e.g. the in-review version is pinned)",
     422: "Request is well-formed but cannot be fulfilled in the current state",

@@ -386,7 +386,8 @@ gcloud run services logs read dna-frontend --region us-central1
 | 403 on deployment | Ensure service account has `roles/run.admin` and `roles/secretmanager.secretAccessor` |
 | Image not found | Verify Artifact Registry repository exists and image was pushed |
 | Cold start slow | Expected with scale-to-zero; first request takes ~5-10s |
-| CORS errors | Production currently allows all origins (`CORS_ALLOWED_ORIGINS=*`). To restrict to the frontend: `gcloud run services update dna-backend --region us-central1 --update-env-vars="CORS_ALLOWED_ORIGINS=https://YOUR-FRONTEND-URL"` (no trailing slash). |
+| CORS errors | Without `CORS_ALLOWED_ORIGINS` the backend allows all origins, and with sign-in on it refuses to start that way. Restrict it to the frontend: `gcloud run services update dna-backend --region us-central1 --update-env-vars="CORS_ALLOWED_ORIGINS=https://YOUR-FRONTEND-URL"` (no trailing slash). |
+| ShotGrid sign-in drops on every reload | The two `run.app` hosts are different sites, so the default `SameSite=Strict` refresh cookie is not sent. Set `REFRESH_COOKIE_SAMESITE=none` (the cookie is Secure and the CORS list must be explicit), or serve both services from one domain. |
 | 401 Unauthorized | Verify Google OAuth is configured correctly and token is valid |
 
 ### Force Redeployment

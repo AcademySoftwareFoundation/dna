@@ -338,10 +338,12 @@ for the full flow.
 | `DNA_ENABLE_TRANSCRIPT_PUBLISH` | No | `false` | Set to `true` to enable `POST /playlists/{id}/publish-transcript`. When off, the endpoint returns 404. |
 | `SHOTGRID_TRANSCRIPT_ENTITY` | No | `CustomEntity01` | ShotGrid custom entity slot used when publishing transcripts. Match whichever `CustomEntityNN` the site admin has enabled. |
 | `AUTH_PROVIDER` | No | `none` | `none`, `google` or `shotgrid`; must match the frontend's `VITE_AUTH_PROVIDER` |
-| `CORS_ALLOWED_ORIGINS` | For ShotGrid sign-in | - | Comma-separated frontend origins, so the browser can send the refresh cookie; never `*` with ShotGrid |
-| `AUTH_TOKEN_CACHE_SECONDS` | No | `60` | How long a validated token is reused before checking it with the auth provider again |
-| `ACCESS_CHECK_CACHE_SECONDS` | No | `60` | How long a user's access to a playlist or project is reused before asking ShotGrid again |
-| `REFRESH_COOKIE_SAMESITE` | No | `strict` | `strict`, `lax` or `none` (frontend and API on different sites; requires a Secure cookie) |
+| `CORS_ALLOWED_ORIGINS` | For ShotGrid sign-in | - | Comma-separated frontend origins, so the browser can send the refresh cookie. With sign-in on, `*` stops the backend from starting |
+| `AUTH_TOKEN_CACHE_SECONDS` | No | `60` | How long a validated token is reused before checking it with the auth provider again. A deactivated user keeps working this long |
+| `ACCESS_CHECK_CACHE_SECONDS` | No | `60` | How long a user's access to a playlist or project is reused before asking ShotGrid again. A user removed from a playlist keeps access, and its events, this long |
+| `REFRESH_COOKIE_SAMESITE` | No | `strict` | `strict`, or `none` when the frontend and API are on different sites (e.g. two `run.app` hosts; requires a Secure cookie and logs a warning) |
+| `DNA_ENABLE_EXTENSION_TRANSCRIPTION` | No | `false` | Enables the browser-extension transcription socket |
+| `DNA_EXTENSION_KEY` | With the extension | - | Shared key the extension socket requires; with sign-in on and the extension enabled, the backend will not start without it |
 | `REFRESH_COOKIE_SECURE` | No | `true` | Browsers treat `http://localhost` as secure, so the default works locally |
 | `SG_STARTUP_CHECK_TIMEOUT` | No | `10` | Seconds to wait for the startup check of the ShotGrid script account |
 | `PYTHONUNBUFFERED` | No | `1` | Disable Python output buffering |

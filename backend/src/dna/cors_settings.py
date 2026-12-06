@@ -4,6 +4,20 @@ import os
 from typing import Any
 
 
+def _running_on_cloud_run() -> bool:
+    return bool(os.getenv("K_SERVICE") or os.getenv("K_REVISION"))
+
+
+def allows_any_origin() -> bool:
+    """Whether the CORS policy lets any website call the API.
+
+    That is a ``*`` list, or no list at all on Cloud Run. Credentials are
+    never allowed with it, so the refresh cookie cannot be used.
+    """
+    raw = os.getenv("CORS_ALLOWED_ORIGINS", "").strip()
+    return raw == "*" or (not raw and _running_on_cloud_run())
+
+
 def get_cors_middleware_kwargs() -> dict[str, Any]:
     """Build kwargs for :class:`starlette.middleware.cors.CORSMiddleware`.
 
@@ -16,7 +30,7 @@ def get_cors_middleware_kwargs() -> dict[str, Any]:
     See Starlette ``CORSMiddleware.simple_response`` (cookie / non-wildcard paths).
     """
     raw = os.getenv("CORS_ALLOWED_ORIGINS", "").strip()
-    cloud_run = bool(os.getenv("K_SERVICE") or os.getenv("K_REVISION"))
+    cloud_run = _running_on_cloud_run()
 
     allow_origin_regex: str | None = None
 

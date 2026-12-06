@@ -78,7 +78,11 @@ class WebSocketManager:
             connections = list(self._connections.items())
 
         for websocket, can_see_playlist in connections:
-            if playlist_id is not None and can_see_playlist is not None:
+            if can_see_playlist is not None:
+                # Without a playlist there is nothing to check a user's
+                # access against, so no signed-in user gets the event.
+                if playlist_id is None:
+                    continue
                 try:
                     allowed = await can_see_playlist(playlist_id)
                 except Exception:

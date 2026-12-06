@@ -162,6 +162,9 @@ class TranscriptionService:
             # subscribes to it and frontends only consume the flat envelope.
             await self.on_transcription_updated(payload)
         elif event_type == "bot.status_changed":
+            # Clients only receive events for playlists they can see, and
+            # Vexa names a meeting, not a playlist.
+            payload = self._with_playlist_id(payload)
             await self.event_publisher.publish(
                 EventType.BOT_STATUS_CHANGED,
                 payload,
@@ -179,6 +182,14 @@ class TranscriptionService:
                 await self.on_transcription_completed(payload)
         else:
             logger.warning("Unknown Vexa event type: %s", event_type)
+
+    def _with_playlist_id(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Add the playlist a meeting was dispatched for, when it is known."""
+        meeting_key = f"{payload.get('platform', '')}:{payload.get('meeting_id', '')}"
+        playlist_id = self._meeting_to_playlist.get(meeting_key)
+        if playlist_id is None:
+            return payload
+        return {**payload, "playlist_id": playlist_id}
 
     async def subscribe_to_meeting(
         self, platform: str, meeting_id: str, playlist_id: str

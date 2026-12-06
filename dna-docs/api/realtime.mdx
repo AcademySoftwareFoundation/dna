@@ -81,8 +81,8 @@ ws://localhost:8000/transcription/extension/ingest?token=TOKEN&key=KEY
 
 - `token`: a bearer token, validated like the `Authorization` header (see
   [Authentication](/api/authentication)).
-- `key`: the deployment's `DNA_EXTENSION_KEY`. Omit when the deployment has
-  not set one.
+- `key`: the deployment's `DNA_EXTENSION_KEY`. Omit it only when the
+  deployment runs without sign-in and has not set one.
 
 Before connecting, confirm the feature is on:
 `GET /transcription/extension/health` returns `200` when enabled and `404`

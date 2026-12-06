@@ -3813,7 +3813,7 @@
     },
     "/api/attachments": {
       "post": {
-        "description": "Store an uploaded file on the backend and return an attachment ID. Put the ID in a draft note's `attachment_ids`; publishing the note uploads the file to the tracking provider and removes the staged copy.",
+        "description": "Store an uploaded file on the backend and return an attachment ID. Put the ID in a draft note's `attachment_ids`; publishing the note uploads the file to the tracking provider and removes the staged copy. Only the user who staged a file can read or delete it, and publishing attaches it only to that user's own draft.",
         "operationId": "upload_attachment_api_attachments_post",
         "requestBody": {
           "content": {
@@ -3876,7 +3876,7 @@
     },
     "/api/attachments/{attachment_id}": {
       "delete": {
-        "description": "Delete a staged attachment by ID.",
+        "description": "Delete a file the caller staged. Another user's attachment is a 404.",
         "operationId": "delete_attachment_api_attachments__attachment_id__delete",
         "parameters": [
           {
@@ -3948,7 +3948,7 @@
         ]
       },
       "get": {
-        "description": "Return the image file for a staged attachment by ID.",
+        "description": "Return a file the caller staged. Another user's attachment is a 404.",
         "operationId": "get_attachment_api_attachments__attachment_id__get",
         "parameters": [
           {
