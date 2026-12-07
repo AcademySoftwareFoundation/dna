@@ -6,9 +6,17 @@ from datetime import datetime, timezone
 
 import pytest
 
-from dna.in_room import relay as relay_module
-from dna.in_room.relay import InRoomRelay, InRoomRelayError, WhisperLiveConfig
-from dna.in_room.segments import IN_ROOM_SPEAKER, SegmentMapper, SpeakerLabeler
+from dna.transcription_providers.whisperlive import relay as relay_module
+from dna.transcription_providers.whisperlive.relay import (
+    InRoomRelay,
+    InRoomRelayError,
+    WhisperLiveConfig,
+)
+from dna.transcription_providers.whisperlive.segments import (
+    IN_ROOM_SPEAKER,
+    SegmentMapper,
+    SpeakerLabeler,
+)
 
 STARTED = datetime(2026, 12, 5, 17, 0, 0, tzinfo=timezone.utc)
 

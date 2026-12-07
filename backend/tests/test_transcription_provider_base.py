@@ -10,6 +10,7 @@ from dna.models.transcription import (
     AUTO_DETECT_LANGUAGE,
     DEFAULT_TRANSCRIPTION_LANGUAGE,
     DEFAULT_TRANSCRIPTION_LANGUAGES,
+    MeetingMode,
     Platform,
 )
 from dna.transcription_providers.transcription_provider_base import (
@@ -174,3 +175,45 @@ class TestGetTranscriptionProvider:
         with mock.patch.dict("os.environ", {"TRANSCRIPTION_PROVIDER": "unknown"}):
             with pytest.raises(ValueError, match="Unknown transcription provider"):
                 get_transcription_provider()
+
+
+class TestInRoomProvider:
+    """In-room meetings have their own provider, chosen separately."""
+
+    def test_in_room_mode_returns_whisperlive_by_default(self):
+        from dna.transcription_providers.whisperlive import (
+            WhisperLiveTranscriptionProvider,
+        )
+
+        with mock.patch.dict("os.environ", {"TRANSCRIPTION_PROVIDER": "vexa"}):
+            provider = get_transcription_provider(MeetingMode.IN_ROOM)
+        assert isinstance(provider, WhisperLiveTranscriptionProvider)
+
+    def test_raises_error_for_unknown_in_room_provider(self):
+        with mock.patch.dict("os.environ", {"IN_ROOM_TRANSCRIPTION_PROVIDER": "nope"}):
+            with pytest.raises(
+                ValueError, match="Unknown in-room transcription provider"
+            ):
+                get_transcription_provider(MeetingMode.IN_ROOM)
+
+    @pytest.mark.asyncio
+    async def test_a_provider_without_audio_streams_says_so(self):
+        async def noop(*args):
+            return None
+
+        with pytest.raises(NotImplementedError):
+            await TranscriptionProviderBase().open_audio_stream("s1", noop, noop)
+
+    @pytest.mark.asyncio
+    async def test_audio_stream_base_is_abstract(self):
+        from dna.transcription_providers.transcription_provider_base import (
+            AudioStream,
+        )
+
+        stream = AudioStream()
+        with pytest.raises(NotImplementedError):
+            await stream.start()
+        with pytest.raises(NotImplementedError):
+            stream.feed(b"")
+        with pytest.raises(NotImplementedError):
+            await stream.stop()

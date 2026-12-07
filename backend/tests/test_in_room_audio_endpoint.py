@@ -11,9 +11,11 @@ from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 from main import app
 
+from dna import audio_recordings
 from dna.events import get_event_publisher, reset_event_publisher
-from dna.in_room import InRoomRelayError
 from dna.models.session import Session
+from dna.transcription_providers.whisperlive import InRoomRelayError
+from dna.transcription_providers.whisperlive import provider as whisperlive_provider
 from dna.transcription_service import (
     get_transcription_service,
     reset_transcription_service,
@@ -107,8 +109,6 @@ class TestInRoomAudioWebSocket:
         FakeRelay.emit_on_start = None
         FakeRelay.relabel_on_start = None
         FakeRelay.before_relabel = None
-        main._in_room_recordings.clear()
-        main._in_room_tasks.clear()
         self.storage = mock.AsyncMock()
         self.storage.get_session.return_value = _session()
         self.storage.upsert_segment = mock.AsyncMock()
@@ -116,8 +116,9 @@ class TestInRoomAudioWebSocket:
         svc = get_transcription_service()
         svc.event_publisher = get_event_publisher()
         svc.storage_provider = self.storage
+        self.recordings = svc.recordings
         self.patches = [
-            mock.patch.object(main, "InRoomRelay", FakeRelay),
+            mock.patch.object(whisperlive_provider, "InRoomRelay", FakeRelay),
             mock.patch.object(
                 main, "get_storage_provider_cached", lambda: self.storage
             ),
@@ -192,7 +193,7 @@ class TestInRoomAudioWebSocket:
 
         assert relay.chunks == [CHUNK, CHUNK]
         assert relay.stopped is True
-        assert main._in_room_recordings == {}
+        assert self.recordings.recordings == {}
         self.storage.update_session.assert_awaited_once_with(
             SESSION_ID,
             {
@@ -208,7 +209,9 @@ class TestInRoomAudioWebSocket:
         )
         with (
             mock.patch.object(
-                main, "get_default_glossary_global", return_value="comp: compositing"
+                audio_recordings,
+                "get_default_glossary_global",
+                return_value="comp: compositing",
             ),
             _in_room(),
             self._connect() as ws,
@@ -262,7 +265,7 @@ class TestInRoomAudioWebSocket:
                 "error": "Could not reach the transcription server.",
             }
         self.storage.update_session.assert_not_awaited()
-        assert main._in_room_recordings == {}
+        assert self.recordings.recordings == {}
 
     def test_transcripts_are_stored_and_broadcast_for_the_in_review_version(self):
         publisher = get_event_publisher()
@@ -358,9 +361,9 @@ class TestInRoomAudioWebSocket:
                     "type": "stopped",
                     "reason": "superseded",
                 }
-                assert len(main._in_room_recordings) == 1
+                assert len(self.recordings.recordings) == 1
         assert [r.stopped for r in FakeRelay.instances] == [True, True]
-        assert main._in_room_recordings == {}
+        assert self.recordings.recordings == {}
 
 
 class TestInRoomReconnect(TestInRoomAudioWebSocket):
@@ -378,7 +381,7 @@ class TestInRoomReconnect(TestInRoomAudioWebSocket):
                 first.close(code=1006)
             relay = FakeRelay.instances[0]
             assert relay.stopped is False
-            assert SESSION_ID in main._in_room_recordings
+            assert SESSION_ID in self.recordings.recordings
 
             with self._connect() as second:
                 again = self._start(second, resume=ready["recording_id"])
@@ -396,16 +399,16 @@ class TestInRoomReconnect(TestInRoomAudioWebSocket):
         assert len(FakeRelay.instances) == 1
         assert relay.chunks == [CHUNK, CHUNK]
         assert relay.stopped is True
-        assert main._in_room_recordings == {}
+        assert self.recordings.recordings == {}
         self.storage.update_session.assert_awaited_once()
 
     def test_a_recording_nobody_returns_to_is_ended(self):
-        with _in_room(), mock.patch.object(main, "_IN_ROOM_RESUME_GRACE_SECONDS", 0):
+        with _in_room(), mock.patch.object(audio_recordings, "RESUME_GRACE_SECONDS", 0):
             with self._connect() as ws:
                 self._start(ws)
                 ws.close(code=1006)
         assert FakeRelay.instances[0].stopped is True
-        assert main._in_room_recordings == {}
+        assert self.recordings.recordings == {}
 
     def test_an_unknown_recording_id_starts_a_new_recording(self):
         with _in_room(), self._connect() as ws:
@@ -423,7 +426,7 @@ class TestInRoomReconnect(TestInRoomAudioWebSocket):
                 assert "resumed" not in self._start(second)
         assert len(FakeRelay.instances) == 2
         assert [r.stopped for r in FakeRelay.instances] == [True, True]
-        assert main._in_room_recordings == {}
+        assert self.recordings.recordings == {}
 
     def test_a_transcriber_failure_while_detached_ends_the_recording(self):
         with _in_room():
@@ -434,11 +437,11 @@ class TestInRoomReconnect(TestInRoomAudioWebSocket):
 
             async def fail():
                 await relay.on_status({"type": "error", "error": "x"})
-                await asyncio.gather(*main._in_room_tasks)
+                await asyncio.gather(*self.recordings.tasks)
 
             asyncio.run(fail())
             assert relay.stopped is True
-            assert main._in_room_recordings == {}
+            assert self.recordings.recordings == {}
             with self._connect() as second:
                 again = self._start(second, resume=ready["recording_id"])
                 assert "resumed" not in again

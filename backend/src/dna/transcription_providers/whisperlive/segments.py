@@ -3,12 +3,14 @@
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from dna.transcription_providers.transcription_provider_base import UNKNOWN_SPEAKER
+
 # Speaker label for in-room audio whose speaker is not known: all of it when
 # speaker detection is off, and in-progress text when it is on (WhisperLive
 # only labels a segment once it is complete). It cannot be null: the
 # transcript renderer keys live (pending) text by the frame's speaker and
 # drops text that has none.
-IN_ROOM_SPEAKER = "Speaker"
+IN_ROOM_SPEAKER = UNKNOWN_SPEAKER
 
 
 class SpeakerLabeler:

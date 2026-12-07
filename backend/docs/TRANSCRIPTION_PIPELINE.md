@@ -1560,13 +1560,19 @@ A review is held in one of two **meeting modes**:
 | `in_room` | Everyone is in one room; the DNA web app records a microphone and the backend transcribes it with WhisperLive. |
 
 In-room is opt-in and runs alongside the video-conference route rather than
-replacing it: `TRANSCRIPTION_PROVIDER` still selects the bot provider for the
-whole process, while the meeting mode is chosen per user and recorded per
-session.
+replacing it. The meeting mode is chosen per user and recorded per session,
+and each mode has its own transcription provider:
+`TRANSCRIPTION_PROVIDER` selects the one for video conferences and
+`IN_ROOM_TRANSCRIPTION_PROVIDER` the one for in-room meetings
+(`TranscriptionService.provider_for(mode)`).
 
-> **Status:** live in-room transcription works end to end, with speakers told
-> apart as `Speaker 1`, `Speaker 2`, and so on. Not built yet: resuming after
-> the browser loses its connection to DNA.
+An in-room provider implements `open_audio_stream` on
+`TranscriptionProviderBase`: it is handed callbacks and returns an
+`AudioStream` (`start` / `feed` / `stop`) that DNA feeds 16 kHz float32 PCM.
+Everything outside the stream is provider-independent: the audio socket, the
+recording that outlives a dropped connection, glossary hotwords, and storing
+and broadcasting segments. Adding another local transcriber means writing one
+provider class and registering it in `get_in_room_transcription_provider`.
 
 **No audio is kept.** Audio is streamed to WhisperLive, transcribed and
 discarded. DNA never writes it to disk or a database, and there is no way to
@@ -1594,6 +1600,7 @@ so that reviews do not have to be recorded.
 |----------|---------|-------------|
 | `DNA_ENABLE_IN_ROOM_TRANSCRIPTION` | `false` | Offers the `in_room` meeting mode. |
 | `DNA_DEFAULT_MEETING_MODE` | `video_conference` | Mode for users who have not chosen one. `in_room` is ignored unless in-room is enabled. |
+| `IN_ROOM_TRANSCRIPTION_PROVIDER` | `whisperlive` | Transcription provider for in-room meetings. `whisperlive` is the only one so far. |
 | `WHISPERLIVE_URL` | `ws://whisperlive:9090` | WhisperLive server as the **backend** reaches it. The browser never connects to it. |
 | `WHISPERLIVE_MODEL` | `small` | Whisper model requested for in-room audio. |
 | `WHISPERLIVE_API_KEY` | unset | Bearer key, for a WhisperLive server started with `--api_key`. |
@@ -1629,15 +1636,18 @@ getUserMedia(deviceId)
 | `InRoomRecorder` | `frontend/packages/app/src/inRoom/inRoomRecorder.ts` | Owns the microphone, audio graph and audio socket. A tab-wide singleton, because the transcription menu remounts when the sidebar collapses and a recording has to outlast that. Queues audio and reconnects when the connection to DNA drops. |
 | `dna-pcm-capture.worklet.js` | `frontend/packages/app/public/` | Audio-thread processor: downmix to mono and post batches to the main thread. |
 | `PcmResampler`, `PcmChunker` | `frontend/packages/core/src/inRoomAudio.ts` | Resample to 16 kHz and cut into 100 ms frames. Plain arithmetic, reusable by other clients. |
-| `in_room_audio_ingest` | `backend/src/main.py` | The audio WebSocket: auth, start handshake, one recording per session. A recording outlives a dropped socket for a grace period so the browser can resume it. Protocol in `dna-docs/api/realtime.mdx`. |
-| `InRoomRelay` | `backend/src/dna/in_room/relay.py` | One WhisperLive connection per recording, fed from a bounded queue so a slow transcriber never blocks capture. Reconnects when WhisperLive drops the connection and drains late results on Stop. |
-| `SegmentMapper` | `backend/src/dna/in_room/segments.py` | WhisperLive result window → DNA `confirmed` / `pending`. Stores each completed segment once and promotes the sentence in progress when the stream ends. |
-| `SpeakerTracker` | `backend/src/dna/in_room/speakers.py` | Groups segment embeddings into speakers and revisits earlier labels. Pure logic, no I/O. |
-| `AudioWindow` | `backend/src/dna/in_room/audio_window.py` | The last two minutes of sent audio, in memory, so a completed segment's audio can be embedded. |
-| `SpeakerEmbedder` | `backend/src/dna/in_room/embedding.py` | HTTP client for the embedding service. Failures return nothing rather than raising. |
+| `in_room_audio_ingest` | `backend/src/main.py` | The audio WebSocket: auth, start handshake, moving frames. Protocol in `dna-docs/api/realtime.mdx`. |
+| `AudioRecordingManager` | `backend/src/dna/audio_recordings.py` | One recording per session, on `TranscriptionService.recordings`. Opens the provider's stream, routes its segments into the service, and holds a recording for a grace period after a dropped socket so the browser can resume it. Provider-independent. |
+| `build_hotwords` | `backend/src/dna/transcription_providers/hotwords.py` | Project and global glossary text → the comma-separated terms given to the provider. |
+| `AudioStream`, `open_audio_stream` | `backend/src/dna/transcription_providers/transcription_provider_base.py` | The interface an in-room provider implements. |
+| `WhisperLiveTranscriptionProvider` | `backend/src/dna/transcription_providers/whisperlive/provider.py` | The default in-room provider. Each stream is one `InRoomRelay`. |
+| `InRoomRelay` | `backend/src/dna/transcription_providers/whisperlive/relay.py` | One WhisperLive connection per recording, fed from a bounded queue so a slow transcriber never blocks capture. Reconnects when WhisperLive drops the connection and drains late results on Stop. |
+| `SegmentMapper` | `backend/src/dna/transcription_providers/whisperlive/segments.py` | WhisperLive result window → DNA `confirmed` / `pending`. Stores each completed segment once and promotes the sentence in progress when the stream ends. |
+| `SpeakerTracker` | `backend/src/dna/transcription_providers/whisperlive/speakers.py` | Groups segment embeddings into speakers and revisits earlier labels. Pure logic, no I/O. |
+| `AudioWindow` | `backend/src/dna/transcription_providers/whisperlive/audio_window.py` | The last two minutes of sent audio, in memory, so a completed segment's audio can be embedded. |
+| `SpeakerEmbedder` | `backend/src/dna/transcription_providers/whisperlive/embedding.py` | HTTP client for the embedding service. Failures return nothing rather than raising. |
 | `speaker_embed_server.py` | `backend/docker/whisperlive/` | The embedding service: `POST /embed` (float32 PCM in, vector out) and `GET /health`. |
-| `SpeakerLabeler` | `backend/src/dna/in_room/segments.py` | Fallback mode only: WhisperLive's per-connection voice labels → `Speaker 1`, `Speaker 2`, ... |
-| `build_hotwords` | `backend/src/dna/in_room/hotwords.py` | Project and global glossary text → the comma-separated terms sent to WhisperLive. |
+| `SpeakerLabeler` | `backend/src/dna/transcription_providers/whisperlive/segments.py` | Fallback mode only: WhisperLive's per-connection voice labels → `Speaker 1`, `Speaker 2`, ... |
 
 Segments enter `_store_and_broadcast` through the same call the browser
 extension uses, so pause/resume, speaker rename rules and edit protection

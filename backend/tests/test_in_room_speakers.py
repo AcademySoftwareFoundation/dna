@@ -3,8 +3,8 @@
 import numpy as np
 import pytest
 
-from dna.in_room.audio_window import AudioWindow
-from dna.in_room.speakers import SpeakerTracker
+from dna.transcription_providers.whisperlive.audio_window import AudioWindow
+from dna.transcription_providers.whisperlive.speakers import SpeakerTracker
 
 DIM = 32
 

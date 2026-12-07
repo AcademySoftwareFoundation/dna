@@ -21,18 +21,25 @@ from typing import Any
 
 import websockets
 
-from dna.in_room.audio_window import SAMPLE_RATE, AudioWindow
-from dna.in_room.embedding import SpeakerEmbedder
-from dna.in_room.segments import SegmentMapper, SpeakerLabeler
-from dna.in_room.speakers import SpeakerTracker
+from dna.transcription_providers.transcription_provider_base import (
+    AudioStream,
+    AudioStreamError,
+    RelabelCallback,
+    StatusCallback,
+    TranscriptCallback,
+)
+from dna.transcription_providers.whisperlive.audio_window import (
+    SAMPLE_RATE,
+    AudioWindow,
+)
+from dna.transcription_providers.whisperlive.embedding import SpeakerEmbedder
+from dna.transcription_providers.whisperlive.segments import (
+    SegmentMapper,
+    SpeakerLabeler,
+)
+from dna.transcription_providers.whisperlive.speakers import SpeakerTracker
 
 logger = logging.getLogger(__name__)
-
-TranscriptCallback = Callable[
-    [list[dict[str, Any]], list[dict[str, Any]]], Awaitable[None]
-]
-StatusCallback = Callable[[dict[str, Any]], Awaitable[None]]
-RelabelCallback = Callable[[list[dict[str, Any]]], Awaitable[None]]
 
 # Earlier speaker labels are reconsidered after this many new segments, and
 # once more when the recording ends.
@@ -71,7 +78,7 @@ def _env_float(name: str) -> float | None:
         return None
 
 
-class InRoomRelayError(Exception):
+class InRoomRelayError(AudioStreamError):
     """The relay cannot transcribe; the message is safe to show to a user."""
 
 
@@ -102,7 +109,7 @@ class WhisperLiveConfig:
     )
 
 
-class InRoomRelay:
+class InRoomRelay(AudioStream):
     """Owns the WhisperLive connection for one recording.
 
     ``feed`` never blocks. Audio is queued and a background task forwards it,

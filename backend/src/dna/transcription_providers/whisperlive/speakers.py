@@ -25,7 +25,7 @@ from typing import Sequence
 
 import numpy as np
 
-from dna.in_room.segments import IN_ROOM_SPEAKER
+from dna.transcription_providers.whisperlive.segments import IN_ROOM_SPEAKER
 
 # Cosine similarity at or above which a segment belongs to a speaker, and two
 # speakers' centroids are the same person.

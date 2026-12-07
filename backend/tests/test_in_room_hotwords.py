@@ -1,7 +1,7 @@
 """Tests for turning glossaries into WhisperLive hotwords."""
 
 from dna.glossary_config import get_default_glossary_global
-from dna.in_room.hotwords import build_hotwords, glossary_terms
+from dna.transcription_providers.hotwords import build_hotwords, glossary_terms
 
 
 class TestGlossaryTerms:

@@ -8,7 +8,6 @@ import os
 import re
 import shutil
 import uuid
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -29,6 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from dna.audio_recordings import send_to_client
 from dna.auth.email import emails_match
 from dna.auth_providers.auth_provider_base import AuthProviderBase, get_auth_provider
 from dna.cors_settings import get_cors_middleware_kwargs
@@ -41,18 +41,9 @@ from dna.glossary_config import (
     get_default_glossary_global,
     inject_glossaries,
 )
-from dna.in_room import (
-    IN_ROOM_SPEAKER,
-    InRoomRelay,
-    InRoomRelayError,
-    SpeakerEmbedder,
-    build_hotwords,
-    speaker_embedding_url,
-)
 from dna.llm_providers.llm_provider_base import LLMProviderBase, get_llm_provider
 from dna.meeting_mode import (
     get_transcription_capabilities,
-    in_room_speaker_detection_enabled,
     in_room_transcription_enabled,
 )
 from dna.models import (
@@ -145,6 +136,7 @@ from dna.storage_providers.storage_provider_base import (
     get_storage_provider,
 )
 from dna.transcription_providers.transcription_provider_base import (
+    AudioStreamError,
     TranscriptionProviderBase,
     get_transcription_provider,
 )
@@ -3165,34 +3157,6 @@ async def extension_transcription_ingest(websocket: WebSocket):
 # -----------------------------------------------------------------------------
 
 
-@dataclass
-class _InRoomRecording:
-    """One in-room recording, which can outlive the socket that started it.
-
-    A browser that loses its connection reconnects and carries on with the
-    same recording, so the voices already learned (and the speaker numbers
-    users may have renamed) are kept. ``id`` is what the browser quotes to
-    prove it is the one coming back.
-    """
-
-    id: str
-    relay: Any = None
-    websocket: WebSocket | None = None
-    # Ends the recording if the browser has not come back in time.
-    release: asyncio.Task | None = None
-    failed: bool = False
-    ended: bool = False
-
-
-# One recording per session. A second Start (another tab) takes over rather
-# than mixing two microphones.
-_in_room_recordings: dict[str, _InRoomRecording] = {}
-_in_room_tasks: set[asyncio.Task] = set()
-
-# How long a recording waits for a browser whose connection dropped. Longer
-# than the browser keeps trying, so it never returns to find its recording
-# gone while the backend is still up.
-_IN_ROOM_RESUME_GRACE_SECONDS = 90.0
 # A socket closed with one of these was closed on purpose (Stop, or the tab
 # going away); anything else is a dropped connection.
 _IN_ROOM_CLEAN_CLOSE_CODES = (1000, 1001)
@@ -3204,150 +3168,6 @@ _IN_ROOM_START_TIMEOUT_SECONDS = 10.0
 _IN_ROOM_SAMPLE_RATE = 16000
 _IN_ROOM_LANGUAGE_RE = re.compile(r"^[a-z]{2,3}$")
 _IN_ROOM_MAX_SPEAKERS = 10
-
-
-async def _in_room_send(websocket: WebSocket, message: dict) -> None:
-    """Send a status message, ignoring a client that has already gone."""
-    try:
-        await websocket.send_json(message)
-    except Exception:
-        pass
-
-
-def _in_room_background(coro: Any) -> asyncio.Task:
-    task = asyncio.create_task(coro)
-    _in_room_tasks.add(task)
-    task.add_done_callback(_in_room_tasks.discard)
-    return task
-
-
-async def _end_in_room_recording(session_id: str, recording: _InRoomRecording) -> None:
-    """Stop the transcriber and forget the recording. Safe to call twice."""
-    if recording.ended:
-        return
-    recording.ended = True
-    release = recording.release
-    if release is not None and release is not asyncio.current_task():
-        release.cancel()
-    if _in_room_recordings.get(session_id) is recording:
-        del _in_room_recordings[session_id]
-    if recording.relay is not None:
-        await recording.relay.stop()
-    logger.info("In-room recording stopped: session=%s", session_id)
-
-
-async def _release_in_room_recording(
-    session_id: str, recording: _InRoomRecording
-) -> None:
-    await asyncio.sleep(_IN_ROOM_RESUME_GRACE_SECONDS)
-    if recording.websocket is None:
-        logger.info("In-room recording was not resumed in time: session=%s", session_id)
-        await _end_in_room_recording(session_id, recording)
-
-
-def _in_room_embedder() -> SpeakerEmbedder | None:
-    """Voice embedding client, when speaker detection is on and one is configured."""
-    url = speaker_embedding_url()
-    if url is None or not in_room_speaker_detection_enabled():
-        return None
-    return SpeakerEmbedder(url)
-
-
-async def _in_room_hotwords(storage: Any, project_id: str | None) -> str | None:
-    """Glossary terms for the transcriber, read once when a recording starts.
-
-    A hint only: any failure here must not stop the recording.
-    """
-    try:
-        project = await storage.get_project_glossary(project_id) if project_id else None
-        return build_hotwords(
-            project.content if project else "", get_default_glossary_global()
-        )
-    except Exception:
-        logger.warning("Could not load glossary hotwords", exc_info=True)
-        return None
-
-
-async def _in_room_relay(
-    session_id: str,
-    recording: _InRoomRecording,
-    project_id: str | None,
-    language: str | None,
-    max_speakers: int | None,
-) -> InRoomRelay:
-    """Build the relay for a recording.
-
-    Its callbacks go through ``recording`` rather than a socket, so they keep
-    working while no browser is attached.
-    """
-    storage = get_storage_provider_cached()
-    service = get_transcription_service()
-
-    # Where each segment was stored, so a later speaker correction goes back
-    # to the same version even after the review has moved on to another.
-    stored_under: dict[str, tuple[str, str]] = {}
-
-    async def on_transcript(confirmed: list, pending: list) -> None:
-        if confirmed:
-            current = await storage.get_session(session_id)
-            if (
-                current
-                and current.in_review_playlist_id
-                and current.in_review_version_id
-            ):
-                for seg in confirmed:
-                    stored_under.setdefault(
-                        seg["segment_id"],
-                        (current.in_review_playlist_id, current.in_review_version_id),
-                    )
-        # Same path as extension frames, so pause/resume, rename rules and
-        # edit protection apply unchanged.
-        await service.ingest_extension_transcript(
-            {
-                "session_id": session_id,
-                "speaker": IN_ROOM_SPEAKER,
-                "confirmed": confirmed,
-                "pending": pending,
-                "ts": datetime.now(timezone.utc).isoformat(),
-            }
-        )
-
-    async def on_relabel(segments: list) -> None:
-        by_version: dict[tuple[str, str], list] = {}
-        for seg in segments:
-            location = stored_under.get(seg["segment_id"])
-            if location is not None:
-                by_version.setdefault(location, []).append(seg)
-        for (playlist_id, version_id), group in by_version.items():
-            await service.relabel_segments(session_id, playlist_id, version_id, group)
-
-    async def on_status(message: dict) -> None:
-        websocket = recording.websocket
-        if websocket is not None:
-            await _in_room_send(websocket, message)
-        if message.get("type") != "error":
-            return
-        recording.failed = True
-        if websocket is not None:
-            # The socket's handler ends the recording when it sees the close.
-            try:
-                await websocket.close(code=1011)
-            except Exception:
-                pass
-        else:
-            # Called from inside the relay, which cannot stop itself.
-            _in_room_background(_end_in_room_recording(session_id, recording))
-
-    return InRoomRelay(
-        session_id=session_id,
-        on_transcript=on_transcript,
-        on_status=on_status,
-        language=language,
-        hotwords=await _in_room_hotwords(storage, project_id),
-        max_speakers=max_speakers,
-        embedder=_in_room_embedder(),
-        on_relabel=on_relabel,
-    )
 
 
 @app.websocket("/ws/sessions/{session_id}/audio")
@@ -3403,19 +3223,19 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
             websocket.receive_json(), timeout=_IN_ROOM_START_TIMEOUT_SECONDS
         )
     except Exception:
-        await _in_room_send(
+        await send_to_client(
             websocket, {"type": "error", "error": "Expected a start message."}
         )
         await websocket.close(code=1003)
         return
     if not isinstance(start, dict) or start.get("type") != "start":
-        await _in_room_send(
+        await send_to_client(
             websocket, {"type": "error", "error": "Expected a start message."}
         )
         await websocket.close(code=1003)
         return
     if start.get("sample_rate", _IN_ROOM_SAMPLE_RATE) != _IN_ROOM_SAMPLE_RATE:
-        await _in_room_send(
+        await send_to_client(
             websocket,
             {"type": "error", "error": "Audio must be 16 kHz mono float32."},
         )
@@ -3436,71 +3256,33 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
     ):
         max_speakers = None
 
-    resume_id = start.get("resume")
-    recording = _in_room_recordings.get(session_id)
-    resumed = (
-        recording is not None
-        and not recording.ended
-        and not recording.failed
-        and isinstance(resume_id, str)
-        and resume_id == recording.id
+    # The recording itself (which can outlive this socket) belongs to the
+    # transcription service; this handler only moves messages.
+    recordings = get_transcription_service().recordings
+    recording, resumed = await recordings.open(
+        session_id,
+        websocket,
+        project_id=dna_session.project_id,
+        language=language,
+        max_speakers=max_speakers,
+        resume_id=start.get("resume"),
     )
-
-    if resumed:
-        assert recording is not None
-        if recording.release is not None:
-            recording.release.cancel()
-            recording.release = None
-        # The old socket may not have noticed it is dead yet.
-        stale, recording.websocket = recording.websocket, websocket
-        if stale is not None:
-            try:
-                await stale.close(code=1000)
-            except Exception:
-                pass
-        logger.info(
-            "In-room recording resumed: session=%s user=%s", session_id, user_email
-        )
-    else:
-        if recording is not None:
-            previous, recording.websocket = recording.websocket, None
-            if previous is not None:
-                await _in_room_send(
-                    previous, {"type": "stopped", "reason": "superseded"}
-                )
-                try:
-                    await previous.close(code=1000)
-                except Exception:
-                    pass
-            _in_room_background(_end_in_room_recording(session_id, recording))
-        recording = _InRoomRecording(id=uuid.uuid4().hex, websocket=websocket)
-        _in_room_recordings[session_id] = recording
-        recording.relay = await _in_room_relay(
-            session_id, recording, dna_session.project_id, language, max_speakers
-        )
 
     stopped = False
     try:
         if not resumed:
             try:
-                await recording.relay.start()
-            except InRoomRelayError as e:
-                recording.failed = True
-                await _in_room_send(websocket, {"type": "error", "error": str(e)})
+                await recordings.start(recording)
+            except AudioStreamError as e:
+                await send_to_client(websocket, {"type": "error", "error": str(e)})
                 await websocket.close(code=1011)
                 return
-
-            await storage.update_session(
-                session_id,
-                {
-                    "meeting_mode": MeetingMode.IN_ROOM.value,
-                    "transcription_paused": False,
-                    "transcription_resumed_at": None,
-                },
-            )
-            logger.info(
-                "In-room recording started: session=%s user=%s", session_id, user_email
-            )
+        logger.info(
+            "In-room recording %s: session=%s user=%s",
+            "resumed" if resumed else "started",
+            session_id,
+            user_email,
+        )
         ready: dict[str, Any] = {"type": "ready", "recording_id": recording.id}
         if resumed:
             ready["resumed"] = True
@@ -3516,7 +3298,7 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
                 # Whole float32 samples only; a torn frame would shift every
                 # sample after it.
                 if 0 < len(chunk) <= _IN_ROOM_MAX_CHUNK_BYTES and len(chunk) % 4 == 0:
-                    recording.relay.feed(chunk)
+                    recording.stream.feed(chunk)
                 continue
             text = message.get("text")
             if text is None:
@@ -3531,27 +3313,14 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
                 stopped = True
                 break
             if control.get("type") == "ping":
-                await _in_room_send(
+                await send_to_client(
                     websocket, {"type": "pong", "ts": control.get("ts")}
                 )
     except (WebSocketDisconnect, RuntimeError):
         # RuntimeError: receive() after the socket was closed elsewhere.
         pass
     finally:
-        # Another socket may have taken the recording over (a resume, or a
-        # new Start); then it is no longer this one's to end.
-        if recording.websocket is websocket:
-            recording.websocket = None
-            if stopped or recording.failed:
-                await _end_in_room_recording(session_id, recording)
-            elif not recording.ended:
-                logger.info(
-                    "In-room connection lost; holding the recording: session=%s",
-                    session_id,
-                )
-                recording.release = _in_room_background(
-                    _release_in_room_recording(session_id, recording)
-                )
+        await recordings.detach(recording, websocket, stopped)
         try:
             await websocket.close(code=1000)
         except Exception:

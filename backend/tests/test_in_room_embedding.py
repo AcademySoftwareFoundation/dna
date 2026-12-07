@@ -3,7 +3,10 @@
 import httpx
 import pytest
 
-from dna.in_room.embedding import SpeakerEmbedder, speaker_embedding_url
+from dna.transcription_providers.whisperlive.embedding import (
+    SpeakerEmbedder,
+    speaker_embedding_url,
+)
 
 
 def _embedder(handler) -> SpeakerEmbedder:
