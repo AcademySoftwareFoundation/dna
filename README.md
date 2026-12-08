@@ -101,6 +101,10 @@ DNA is built for:
 - 🤝 Seeking industry feedback
 - 🧪 Validating real-world workflows
 
+## **Adopters**
+
+Studios using DNA, with their sites and logos, are listed in [ADOPTERS.md](ADOPTERS.md).
+
 ## **How to get involved**
 
 ### Communications channels and additional resources
