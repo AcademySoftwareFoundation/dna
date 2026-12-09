@@ -1549,3 +1549,206 @@ docker compose -f docker-compose.yml -f docker-compose.whisperlive.yml up whispe
 3. Load the extension, click **Transcribe via Extension** in DNA, grant the Meet
    tab permission from the popup, and watch the four handshakes turn the dot
    green while live transcripts appear in the DNA `TranscriptPanel`.
+
+## Meeting Modes and In-Room Transcription
+
+A review is held in one of two **meeting modes**:
+
+| Mode | Audio source |
+|------|--------------|
+| `video_conference` | A call, transcribed by the Vexa bot or the browser extension (everything above). |
+| `in_room` | Everyone is in one room; the DNA web app records a microphone and the backend transcribes it with WhisperLive. |
+
+In-room is opt-in and runs alongside the video-conference route rather than
+replacing it. The meeting mode is chosen per user and recorded per session,
+and each mode has its own transcription provider:
+`TRANSCRIPTION_PROVIDER` selects the one for video conferences and
+`IN_ROOM_TRANSCRIPTION_PROVIDER` the one for in-room meetings
+(`TranscriptionService.provider_for(mode)`).
+
+An in-room provider implements `open_audio_stream` on
+`TranscriptionProviderBase`: it is handed callbacks and returns an
+`AudioStream` (`start` / `feed` / `stop`) that DNA feeds 16 kHz float32 PCM.
+Everything outside the stream is provider-independent: the audio socket, the
+recording that outlives a dropped connection, glossary hotwords, and storing
+and broadcasting segments. Adding another local transcriber means writing one
+provider class and registering it in `get_in_room_transcription_provider`.
+
+**No audio is kept.** Audio is streamed to WhisperLive, transcribed and
+discarded. DNA never writes it to disk or a database, and there is no way to
+transcribe a recording afterwards. This is deliberate: the transcript exists
+so that reviews do not have to be recorded.
+
+### How the mode is resolved
+
+1. `GET /transcription/capabilities` returns `meeting_modes` (what this
+   deployment offers) and `default_meeting_mode`. Clients read it at runtime,
+   so nothing about the mode is baked into the frontend build.
+2. Each user may save `meeting_mode` in their user settings (Settings →
+   Transcription → Meeting mode). An empty string means "follow the
+   deployment default". The control is hidden when the deployment does not
+   offer In-Room.
+3. The mode in effect is the saved choice if the deployment offers it,
+   otherwise the default (`resolveMeetingMode` in `@dna/core`).
+4. `Session.meeting_mode` records the mode when transcription starts (bot
+   dispatch stamps `video_conference`), so changing the setting later does not
+   relabel earlier sessions.
+
+### Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DNA_ENABLE_IN_ROOM_TRANSCRIPTION` | `false` | Offers the `in_room` meeting mode. |
+| `DNA_DEFAULT_MEETING_MODE` | `video_conference` | Mode for users who have not chosen one. `in_room` is ignored unless in-room is enabled. |
+| `IN_ROOM_TRANSCRIPTION_PROVIDER` | `whisperlive` | Transcription provider for in-room meetings. `whisperlive` is the only one so far. |
+| `WHISPERLIVE_URL` | `ws://whisperlive:9090` | WhisperLive server as the **backend** reaches it. The browser never connects to it. |
+| `WHISPERLIVE_MODEL` | `small` | Whisper model requested for in-room audio. |
+| `WHISPERLIVE_API_KEY` | unset | Bearer key, for a WhisperLive server started with `--api_key`. |
+| `DNA_IN_ROOM_SPEAKER_DETECTION` | `true` | Ask WhisperLive to tell voices apart. `false` labels every segment `Speaker`. |
+| `DNA_IN_ROOM_SPEAKER_THRESHOLD` | unset (0.45) | How alike two voices must be, 0 to 1, to count as one speaker. Lower it if one person is split into several speakers; raise it if different people are merged. |
+| `SPEAKER_EMBEDDING_URL` | `http://speaker-embedding:9100` | Voice embedding service used by DNA's own speaker detection. `off` (or unreachable) falls back to WhisperLive's built-in labels. |
+
+`./bootstrap.sh` sets the first three and speaker detection under **In-room transcription** (first-time
+setup and the settings menu). When `WHISPERLIVE_URL` is the bundled
+`ws://whisperlive:9090`, bootstrap adds `docker-compose.whisperlive.yml` (and
+`docker-compose.speaker-embedding.yml` when speaker detection is on) to
+the stack; any other URL is treated as an external server and no local
+container is started.
+
+### In-room data flow
+
+```
+Browser (DNA web app)                         Backend                       WhisperLive
+getUserMedia(deviceId)
+  └ AudioWorklet (mono, native rate)
+      └ PcmResampler → 16 kHz
+          └ PcmChunker → 100 ms float32
+              └ WS /ws/sessions/{id}/audio ──► in_room_audio_ingest
+                                                └ InRoomRelay (queue) ───────► ws://whisperlive:9090
+                                                                              ◄─ {"segments": [...]}
+                                                └ SegmentMapper
+                                                └ ingest_extension_transcript
+                                                    └ _store_and_broadcast ──► MongoDB + /ws "transcript"
+```
+
+| Component | Location | Role |
+|-----------|----------|------|
+| `InRoomRecorder` | `frontend/packages/app/src/inRoom/inRoomRecorder.ts` | Owns the microphone, audio graph and audio socket. A tab-wide singleton, because the transcription menu remounts when the sidebar collapses and a recording has to outlast that. Queues audio and reconnects when the connection to DNA drops. |
+| `dna-pcm-capture.worklet.js` | `frontend/packages/app/public/` | Audio-thread processor: downmix to mono and post batches to the main thread. |
+| `PcmResampler`, `PcmChunker` | `frontend/packages/core/src/inRoomAudio.ts` | Resample to 16 kHz and cut into 100 ms frames. Plain arithmetic, reusable by other clients. |
+| `in_room_audio_ingest` | `backend/src/main.py` | The audio WebSocket: auth, start handshake, moving frames. Protocol in `dna-docs/api/realtime.mdx`. |
+| `AudioRecordingManager` | `backend/src/dna/audio_recordings.py` | One recording per session, on `TranscriptionService.recordings`. Opens the provider's stream, routes its segments into the service, and holds a recording for a grace period after a dropped socket so the browser can resume it. Provider-independent. |
+| `build_hotwords` | `backend/src/dna/transcription_providers/hotwords.py` | Project and global glossary text → the comma-separated terms given to the provider. |
+| `AudioStream`, `open_audio_stream` | `backend/src/dna/transcription_providers/transcription_provider_base.py` | The interface an in-room provider implements. |
+| `WhisperLiveTranscriptionProvider` | `backend/src/dna/transcription_providers/whisperlive/provider.py` | The default in-room provider. Each stream is one `InRoomRelay`. |
+| `InRoomRelay` | `backend/src/dna/transcription_providers/whisperlive/relay.py` | One WhisperLive connection per recording, fed from a bounded queue so a slow transcriber never blocks capture. Reconnects when WhisperLive drops the connection and drains late results on Stop. |
+| `SegmentMapper` | `backend/src/dna/transcription_providers/whisperlive/segments.py` | WhisperLive result window → DNA `confirmed` / `pending`. Stores each completed segment once and promotes the sentence in progress when the stream ends. |
+| `SpeakerTracker` | `backend/src/dna/transcription_providers/whisperlive/speakers.py` | Groups segment embeddings into speakers and revisits earlier labels. Pure logic, no I/O. |
+| `AudioWindow` | `backend/src/dna/transcription_providers/whisperlive/audio_window.py` | The last two minutes of sent audio, in memory, so a completed segment's audio can be embedded. |
+| `SpeakerEmbedder` | `backend/src/dna/transcription_providers/whisperlive/embedding.py` | HTTP client for the embedding service. Failures return nothing rather than raising. |
+| `speaker_embed_server.py` | `backend/docker/whisperlive/` | The embedding service: `POST /embed` (float32 PCM in, vector out) and `GET /health`. |
+| `SpeakerLabeler` | `backend/src/dna/transcription_providers/whisperlive/segments.py` | Fallback mode only: WhisperLive's per-connection voice labels → `Speaker 1`, `Speaker 2`, ... |
+
+Segments enter `_store_and_broadcast` through the same call the browser
+extension uses, so pause/resume, speaker rename rules and edit protection
+behave as they do for every other source.
+
+**Speaker detection.** DNA decides who is speaking itself. WhisperLive
+transcribes; a small voice embedding service (`speaker-embedding`, started
+from the WhisperLive image by `docker-compose.speaker-embedding.yml`) turns a
+segment's audio into a vector; and `SpeakerTracker` in the backend groups
+those vectors into `Speaker 1`, `Speaker 2`, and so on.
+
+1. The relay keeps the last two minutes of the audio it sent, in memory
+   (`AudioWindow`).
+2. When WhisperLive completes a segment, the relay cuts that segment's audio
+   out of the window, has it embedded, and asks the tracker for a label.
+3. Every few segments, and at Stop, the tracker goes back over all its
+   labels (`refine`). Segments whose label changed are stored and broadcast
+   again with the new speaker, under the version they were first stored in.
+
+The rules the tracker applies:
+
+- A segment must be at least 2 seconds long to start a new speaker. A short
+  line that matches nobody stays `Speaker` until it can be placed, instead of
+  becoming a phantom speaker.
+- Segments under 1.5 seconds are labelled from the known voices but never
+  shape them.
+- `refine` merges speakers whose voices turn out to be the same, folds in a
+  speaker heard only once and briefly if it is near another, moves segments
+  that now sit closer to a different speaker, and enforces the number of
+  people when the user gave one.
+- Speaker numbers are never reused or renumbered, so a rename a user made
+  keeps pointing at the same voice. After a merge a number can be missing.
+- Text cut off by Stop is embedded and labelled like any other segment.
+- The voices are remembered across a relay reconnect.
+
+Corrections go through `TranscriptionService.relabel_segments`, which treats
+them as a transcriber update: a segment a user edited keeps the edit, and
+rename rules apply to the new label.
+
+Two things let a user help when detection still gets it wrong:
+
+- **Number of people.** The in-room panel asks "People speaking" (shown when
+  `GET /transcription/capabilities` reports `in_room_speaker_detection`) and
+  sends it as `max_speakers` in the start message. No more than that many
+  speakers are created; later segments go to the closest one, and `refine`
+  merges the closest pair if there are ever too many.
+- **Merging by hand.** In transcript edit mode, the menu beside a segment's
+  speaker field lists the other speakers in the transcript. Choosing one and
+  then **Apply to all** folds every segment of the mistaken speaker into the
+  right one, including segments still to come. Renaming a speaker afterwards
+  carries along the speakers merged into it (`POST
+  /transcription/speaker-renames/{playlist_id}`).
+
+**Privacy.** The audio window, the embeddings and the tracker exist only in
+memory for the length of the recording and are dropped at Stop. The
+embedding service receives a segment's audio, returns the vector and keeps
+neither; it writes no request log. Nothing identifies a person: the result is
+a number per voice within one recording.
+
+**Without the embedding service** (an external WhisperLive server, or
+`SPEAKER_EMBEDDING_URL=off`), the relay falls back to WhisperLive's built-in
+diarization by sending `enable_diarization`. That labels each segment once
+and never revisits it, creates speakers from short segments, forgets the
+voices on reconnect, and leaves text cut off by Stop as `Speaker`. It needs
+`pyannote.audio` on that server; without it every segment stays `Speaker`.
+
+In both modes a segment gets one speaker: two people talking within one
+segment are not split, and text still in progress shows as `Speaker` until
+its segment completes.
+
+**Glossary terms.** When a recording starts, the endpoint reads the session
+project's glossary and the global glossary, keeps only the terms (the text
+before `:`, ` - ` or ` = ` on each line), and sends them to WhisperLive as
+`hotwords`, project terms first. Whisper accepts roughly 220 tokens of hints,
+so the list is capped at 500 characters. A glossary edited mid-recording
+applies from the next Start.
+
+**Browser connection drops.** A recording belongs to the session, not to the
+socket that started it. When the browser's audio socket drops without a Stop
+(Wi-Fi blip, VPN change), the backend keeps the relay, its WhisperLive
+connection and the speakers it has learned for 90 seconds
+(`_IN_ROOM_RESUME_GRACE_SECONDS`). The recorder keeps the microphone open,
+holds up to 30 seconds of audio in memory, and reconnects with the
+`recording_id` it was given; the backend reattaches it to the same recording
+and the held audio is sent first, so a short drop loses nothing and
+`Speaker 2` is still the same person. The recorder also pings every 5 seconds
+and treats 15 seconds without a reply as a drop, because a browser can take
+minutes to notice a dead connection by itself.
+
+What is not recovered: audio beyond the 30 second buffer, and anything said
+while the computer was asleep (after a gap with lost audio, later timestamps
+in that recording run early by the length of the gap). The recorder gives up
+after 60 seconds and shows an error. A reloaded or closed tab ends the
+recording. If the backend restarted in the meantime the recording is gone, so
+the browser's reconnect starts a new one and speaker numbering begins again.
+Pressing Stop while disconnected ends it in the browser at once; the backend
+finishes when the grace period runs out.
+
+**WhisperLive connection limit.** WhisperLive disconnects each client after
+`--max_connection_time`, 5 minutes by default. `docker-compose.whisperlive.yml`
+raises it to 4 hours (`WHISPERLIVE_MAX_CONNECTION_TIME`). If you run your own
+server, raise it there too; otherwise the relay reconnects every time the limit
+is hit, which works but can clip a word at each boundary.
+

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import styled, { css } from 'styled-components';
 import { Loader2, MessageSquare, AlertCircle } from 'lucide-react';
 import {
@@ -7,6 +7,7 @@ import {
   SaveError,
   TranscriptEditToggle,
 } from './TranscriptSegmentEditor';
+import { speakerNames } from '../transcription/speakerNames';
 import { useSegments } from '../hooks';
 import { useConnectionStatus } from '../hooks/useDNAEvents';
 import { useNomenclature } from '../nomenclature';
@@ -133,6 +134,7 @@ export function TranscriptPanel({
     playlistId,
     versionId,
   });
+  const speakerOptions = useMemo(() => speakerNames(segments), [segments]);
   const [isEditing, setIsEditing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -225,6 +227,7 @@ export function TranscriptPanel({
               <EditableSegment
                 key={segment.segment_id}
                 segment={segment}
+                speakerOptions={speakerOptions}
                 timestamp={formatTime(segment.absolute_start_time)}
                 onEdit={(changes) =>
                   save(editSegment(segment.segment_id, changes))

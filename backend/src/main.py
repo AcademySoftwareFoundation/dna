@@ -1,8 +1,11 @@
 """FastAPI application entry point."""
 
+import asyncio
 import hmac
+import json
 import logging
 import os
+import re
 import shutil
 import uuid
 from datetime import datetime, timezone
@@ -25,6 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from dna.audio_recordings import send_to_client
 from dna.auth.email import emails_match
 from dna.auth_providers.auth_provider_base import AuthProviderBase, get_auth_provider
 from dna.cors_settings import get_cors_middleware_kwargs
@@ -38,6 +42,10 @@ from dna.glossary_config import (
     inject_glossaries,
 )
 from dna.llm_providers.llm_provider_base import LLMProviderBase, get_llm_provider
+from dna.meeting_mode import (
+    get_transcription_capabilities,
+    in_room_transcription_enabled,
+)
 from dna.models import (
     SCRATCH_VERSION_ID,
     AddVersionToPlaylistRequest,
@@ -102,7 +110,11 @@ from dna.models import (
     Version,
 )
 from dna.models.entity import ENTITY_MODELS, EntityBase
-from dna.models.transcription import DEFAULT_TRANSCRIPTION_LANGUAGE
+from dna.models.transcription import (
+    DEFAULT_TRANSCRIPTION_LANGUAGE,
+    MeetingMode,
+    TranscriptionCapabilitiesResponse,
+)
 from dna.note_prompt_config import get_default_note_prompt
 from dna.openapi_schema import error_responses, install_openapi_extras
 from dna.prodtrack_providers.prodtrack_provider_base import (
@@ -124,6 +136,7 @@ from dna.storage_providers.storage_provider_base import (
     get_storage_provider,
 )
 from dna.transcription_providers.transcription_provider_base import (
+    AudioStreamError,
     TranscriptionProviderBase,
     get_transcription_provider,
 )
@@ -2367,6 +2380,7 @@ def _user_settings_to_response(settings: UserSettings) -> UserSettingsResponse:
         ),
         prodtrack_page_type=settings.prodtrack_page_type,
         transcription_language=settings.transcription_language,
+        meeting_mode=settings.meeting_mode,
         updated_at=settings.updated_at,
         created_at=settings.created_at,
     )
@@ -2645,6 +2659,7 @@ async def dispatch_session_bot(
                 "meeting_id": request.meeting_id,
                 "platform": request.platform.value,
                 "vexa_meeting_id": bot_session.vexa_meeting_id,
+                "meeting_mode": MeetingMode.VIDEO_CONFERENCE.value,
                 "transcription_paused": False,
                 "transcription_resumed_at": None,
             },
@@ -2892,9 +2907,10 @@ async def revert_segment(
         "belongs to, and save the rename on those sessions so segments still "
         "to come are renamed as they arrive. Matching is on the transcriber's "
         "original attribution, not the displayed name. Segments whose speaker "
-        "a user set by hand, or that a user reverted, are left alone. Send "
-        "`name` equal to `original` to remove the rule and restore the "
-        "attribution. Emits `speakers.renamed`."
+        "a user set by hand, or that a user reverted, are left alone. "
+        "Speakers already renamed to `original` (merged into it) follow it to "
+        "the new name. Send `name` equal to `original` to remove the rule and "
+        "restore the attribution. Emits `speakers.renamed`."
     ),
     response_model=SpeakerRenameResponse,
     responses=error_responses(400),
@@ -2915,10 +2931,17 @@ async def rename_speaker(
 
     sessions = await storage_provider.get_sessions_containing_playlist(playlist_id)
     playlist_ids = {playlist_id}
+    # Speakers merged into `original` ("Speaker 3" renamed to "Speaker 1")
+    # follow it to its new name, so naming a merged speaker names all of it.
+    followers: set[str] = set()
     for session in sessions:
         playlist_ids.update(session.playlist_ids)
         rules = [r for r in session.speaker_renames if r.original != original]
         if name != original:
+            for rule in rules:
+                if rule.name == original:
+                    rule.name = name
+                    followers.add(rule.original)
             rules.append(
                 SpeakerRename(original=original, name=name, created_by=user_email)
             )
@@ -2927,13 +2950,15 @@ async def rename_speaker(
         )
 
     covered = sorted(playlist_ids)
-    updated = await storage_provider.rename_speaker(
-        playlist_ids=covered, original=original, name=name, edited_by=user_email
-    )
-    await get_event_publisher().publish(
-        EventType.SPEAKERS_RENAMED,
-        {"playlist_ids": covered, "original": original, "name": name},
-    )
+    updated = 0
+    for source in [original, *sorted(followers)]:
+        updated += await storage_provider.rename_speaker(
+            playlist_ids=covered, original=source, name=name, edited_by=user_email
+        )
+        await get_event_publisher().publish(
+            EventType.SPEAKERS_RENAMED,
+            {"playlist_ids": covered, "original": source, "name": name},
+        )
     return SpeakerRenameResponse(
         updated=updated, playlist_ids=covered, sessions=len(sessions)
     )
@@ -2959,6 +2984,24 @@ async def get_transcription_languages(
         return await transcription_provider.get_transcription_languages()
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get(
+    "/transcription/capabilities",
+    tags=["Transcription"],
+    summary="Get transcription capabilities",
+    description=(
+        "Meeting modes this deployment can transcribe and the mode used for "
+        "users who have not chosen one. Clients read this at runtime to decide "
+        "which transcription controls to offer."
+    ),
+    response_model=TranscriptionCapabilitiesResponse,
+)
+async def get_transcription_capabilities_endpoint(
+    _: CurrentUserDep,
+) -> TranscriptionCapabilitiesResponse:
+    """Report the meeting modes this deployment offers."""
+    return get_transcription_capabilities()
 
 
 # -----------------------------------------------------------------------------
@@ -3107,6 +3150,181 @@ async def extension_transcription_ingest(websocket: WebSocket):
             await websocket.send_json({"type": "error", "error": "unknown_type"})
     except WebSocketDisconnect:
         pass
+
+
+# -----------------------------------------------------------------------------
+# In-room transcription (microphone audio inbound path)
+# -----------------------------------------------------------------------------
+
+
+# A socket closed with one of these was closed on purpose (Stop, or the tab
+# going away); anything else is a dropped connection.
+_IN_ROOM_CLEAN_CLOSE_CODES = (1000, 1001)
+
+# 16 kHz mono float32 is 64 kB/s; clients send ~100 ms chunks. Anything far
+# larger is not this protocol.
+_IN_ROOM_MAX_CHUNK_BYTES = 256 * 1024
+_IN_ROOM_START_TIMEOUT_SECONDS = 10.0
+_IN_ROOM_SAMPLE_RATE = 16000
+_IN_ROOM_LANGUAGE_RE = re.compile(r"^[a-z]{2,3}$")
+_IN_ROOM_MAX_SPEAKERS = 10
+
+
+@app.websocket("/ws/sessions/{session_id}/audio")
+async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
+    """Inbound WebSocket for in-room microphone audio.
+
+    Any client can stream to it: the web app today, a desktop app or review
+    tool plugin later. Protocol:
+
+    1. Connect with the bearer-equivalent ``token`` query parameter.
+    2. Send ``{"type": "start", "language": "en"}`` as text. ``language`` is an
+       ISO 639-1 code; omit it or send ``""`` to auto-detect.
+    3. Wait for ``{"type": "ready"}``. The first start after the transcription
+       server restarts can take a while because it loads its model.
+    4. Send audio as binary frames: 16 kHz mono little-endian float32 PCM,
+       about 100 ms per frame.
+    5. Send ``{"type": "stop"}`` (or just close) to finish.
+
+    ``ready`` carries a ``recording_id``. If the connection drops without a
+    stop, the recording is held for a while: reconnect and send the start
+    message with ``"resume": "<recording_id>"`` to carry on with it, speakers
+    included. ``ready`` then has ``"resumed": true``. If the recording is no
+    longer held, a new one starts instead.
+
+    The server may also send ``{"type": "transcriber", "status":
+    "reconnecting" | "ready"}``, ``{"type": "stopped", "reason":
+    "superseded"}`` when another client starts recording the same session, and
+    ``{"type": "error", "error": "..."}`` before closing. Transcript text is
+    not returned here: it is stored against the session's in-review version
+    and broadcast on ``/ws`` like any other transcript.
+
+    Gated by ``DNA_ENABLE_IN_ROOM_TRANSCRIPTION``.
+    """
+    if not in_room_transcription_enabled():
+        await websocket.close(code=1008, reason="in-room transcription disabled")
+        return
+
+    user_email = _authenticate_ws_token(websocket.query_params.get("token"))
+    if user_email is None:
+        await websocket.close(code=1008, reason="unauthorized")
+        return
+
+    storage = get_storage_provider_cached()
+    dna_session = await storage.get_session(session_id)
+    if dna_session is None:
+        await websocket.close(code=1008, reason="session not found")
+        return
+
+    await websocket.accept()
+
+    try:
+        start = await asyncio.wait_for(
+            websocket.receive_json(), timeout=_IN_ROOM_START_TIMEOUT_SECONDS
+        )
+    except Exception:
+        await send_to_client(
+            websocket, {"type": "error", "error": "Expected a start message."}
+        )
+        await websocket.close(code=1003)
+        return
+    if not isinstance(start, dict) or start.get("type") != "start":
+        await send_to_client(
+            websocket, {"type": "error", "error": "Expected a start message."}
+        )
+        await websocket.close(code=1003)
+        return
+    if start.get("sample_rate", _IN_ROOM_SAMPLE_RATE) != _IN_ROOM_SAMPLE_RATE:
+        await send_to_client(
+            websocket,
+            {"type": "error", "error": "Audio must be 16 kHz mono float32."},
+        )
+        await websocket.close(code=1003)
+        return
+    language = start.get("language") or None
+    if language is not None and not (
+        isinstance(language, str) and _IN_ROOM_LANGUAGE_RE.match(language)
+    ):
+        language = None
+    # How many people are speaking, if the user said; anything else means
+    # "not sure" and leaves the transcriber to work it out.
+    max_speakers = start.get("max_speakers")
+    if not (
+        isinstance(max_speakers, int)
+        and not isinstance(max_speakers, bool)
+        and 1 <= max_speakers <= _IN_ROOM_MAX_SPEAKERS
+    ):
+        max_speakers = None
+
+    # The recording itself (which can outlive this socket) belongs to the
+    # transcription service; this handler only moves messages.
+    recordings = get_transcription_service().recordings
+    recording, resumed = await recordings.open(
+        session_id,
+        websocket,
+        project_id=dna_session.project_id,
+        language=language,
+        max_speakers=max_speakers,
+        resume_id=start.get("resume"),
+    )
+
+    stopped = False
+    try:
+        if not resumed:
+            try:
+                await recordings.start(recording)
+            except AudioStreamError as e:
+                await send_to_client(websocket, {"type": "error", "error": str(e)})
+                await websocket.close(code=1011)
+                return
+        logger.info(
+            "In-room recording %s: session=%s user=%s",
+            "resumed" if resumed else "started",
+            session_id,
+            user_email,
+        )
+        ready: dict[str, Any] = {"type": "ready", "recording_id": recording.id}
+        if resumed:
+            ready["resumed"] = True
+        await websocket.send_json(ready)
+
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                stopped = message.get("code") in _IN_ROOM_CLEAN_CLOSE_CODES
+                break
+            chunk = message.get("bytes")
+            if chunk is not None:
+                # Whole float32 samples only; a torn frame would shift every
+                # sample after it.
+                if 0 < len(chunk) <= _IN_ROOM_MAX_CHUNK_BYTES and len(chunk) % 4 == 0:
+                    recording.stream.feed(chunk)
+                continue
+            text = message.get("text")
+            if text is None:
+                continue
+            try:
+                control = json.loads(text)
+            except ValueError:
+                continue
+            if not isinstance(control, dict):
+                continue
+            if control.get("type") == "stop":
+                stopped = True
+                break
+            if control.get("type") == "ping":
+                await send_to_client(
+                    websocket, {"type": "pong", "ts": control.get("ts")}
+                )
+    except (WebSocketDisconnect, RuntimeError):
+        # RuntimeError: receive() after the socket was closed elsewhere.
+        pass
+    finally:
+        await recordings.detach(recording, websocket, stopped)
+        try:
+            await websocket.close(code=1000)
+        except Exception:
+            pass
 
 
 # -----------------------------------------------------------------------------

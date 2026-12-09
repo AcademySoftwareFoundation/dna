@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import styled, { keyframes, useTheme } from 'styled-components';
 import {
   Phone,
@@ -6,6 +6,7 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle2,
+  Mic,
   Radio,
   Pause,
   Play,
@@ -23,13 +24,18 @@ import {
   useTranscription,
   useSession,
   useTranscriptionExtension,
+  useMeetingMode,
+  useTranscriptionCapabilities,
+  useInRoomTranscription,
 } from '../hooks';
+import { InRoomTranscriptionPanel } from './InRoomTranscriptionPanel';
 import {
   MEETING_PLATFORMS,
   parseMeetingUrl,
 } from '../transcription/meetingPlatforms';
 import { apiHandler } from '../api';
 import { useAuth } from '../contexts/AuthContext';
+import { useToast } from '../contexts';
 import { SplitButton } from './SplitButton';
 import { useNomenclature } from '../nomenclature';
 
@@ -169,7 +175,9 @@ function getExtensionPhoneStatus(
   return 'disconnected';
 }
 
-function getExtensionStatusLabel(connection: ExtensionConnectionStatus): string {
+function getExtensionStatusLabel(
+  connection: ExtensionConnectionStatus
+): string {
   switch (connection) {
     case 'connected':
       return 'Connected — sending transcripts';
@@ -238,6 +246,11 @@ const SpinnerIcon = styled(Loader2)`
 `;
 
 const PulsingPhone = styled(Phone)<{ $shouldPulse: boolean }>`
+  animation: ${({ $shouldPulse }) => ($shouldPulse ? pulse : 'none')} 1.5s
+    ease-in-out infinite;
+`;
+
+const PulsingMic = styled(Mic)<{ $shouldPulse: boolean }>`
   animation: ${({ $shouldPulse }) => ($shouldPulse ? pulse : 'none')} 1.5s
     ease-in-out infinite;
 `;
@@ -407,7 +420,10 @@ export function TranscriptionMenu({
 
   useEffect(() => {
     if (!extAvailable) return;
-    if (extConnection === 'needs_permission' || extConnection === 'connecting') {
+    if (
+      extConnection === 'needs_permission' ||
+      extConnection === 'connecting'
+    ) {
       setExtPromptPermission(true);
     } else if (extConnection === 'disconnected') {
       setExtPromptPermission(false);
@@ -438,12 +454,48 @@ export function TranscriptionMenu({
     isPaused && ['in_call', 'transcribing'].includes(currentStatus);
   const isAwaitingAdmission = currentStatus === 'waiting_room';
 
-  const extensionMode = extAvailable;
-  const extAwaiting =
-    extPromptPermission && extConnection !== 'connected';
-  const effectivePhoneStatus = extensionMode
-    ? getExtensionPhoneStatus(extConnection, extAwaiting)
-    : phoneStatus;
+  // In-Room mode replaces the meeting-link / extension controls with the
+  // microphone controls. A bot or extension capture that is already running
+  // keeps its own panel so it can still be watched and stopped.
+  const { mode: meetingMode } = useMeetingMode();
+  const { data: capabilities } = useTranscriptionCapabilities();
+  const inRoom = useInRoomTranscription(sessionId);
+  // A recording in progress keeps the in-room controls even if the setting is
+  // changed under it, so it can always be stopped.
+  const inRoomMode =
+    inRoom.isActive ||
+    (meetingMode === 'in_room' &&
+      !isActive &&
+      !(extAvailable && extConnection !== 'disconnected'));
+  const inRoomRecording = inRoom.status === 'recording';
+
+  // A recording can end on its own (microphone unplugged, connection lost)
+  // while this menu is closed, where the panel's message would go unseen.
+  const { showToast } = useToast();
+  const lastInRoomError = useRef(inRoom.error);
+  useEffect(() => {
+    if (inRoom.error && inRoom.error !== lastInRoomError.current && !isOpen) {
+      showToast({
+        title: 'In-room transcription stopped',
+        description: inRoom.error,
+        type: 'error',
+      });
+    }
+    lastInRoomError.current = inRoom.error;
+  }, [inRoom.error, isOpen, showToast]);
+  const inRoomStarting = inRoom.status === 'starting';
+
+  const extensionMode = extAvailable && !inRoomMode;
+  const extAwaiting = extPromptPermission && extConnection !== 'connected';
+  const effectivePhoneStatus: PhoneStatus = inRoomMode
+    ? inRoomRecording
+      ? 'connected'
+      : inRoomStarting
+        ? 'connecting'
+        : 'disconnected'
+    : extensionMode
+      ? getExtensionPhoneStatus(extConnection, extAwaiting)
+      : phoneStatus;
   const isExtConnected = extensionMode && extConnection === 'connected';
   const showActiveState = extensionMode ? isExtConnected : isActive;
   const shouldPulseExtension =
@@ -451,9 +503,15 @@ export function TranscriptionMenu({
     (extConnection === 'connecting' ||
       extConnection === 'needs_permission' ||
       extAwaiting);
-  const shouldPulseYellow = extensionMode
-    ? shouldPulseExtension
-    : isLiveButPaused || isAwaitingAdmission;
+  const inRoomPaused = inRoomRecording && isPaused;
+  const shouldPulseYellow = inRoomMode
+    ? inRoomStarting ||
+      inRoomPaused ||
+      inRoom.reconnecting ||
+      inRoom.connectionLost
+    : extensionMode
+      ? shouldPulseExtension
+      : isLiveButPaused || isAwaitingAdmission;
 
   const getPhoneIconColor = () => {
     if (shouldPulseYellow) {
@@ -506,6 +564,7 @@ export function TranscriptionMenu({
 
   const handleOpenChange = (open: boolean) => {
     setIsOpen(open);
+    if (!open && !inRoom.isActive) inRoom.clearError();
     if (!open && !isActive) {
       clearSession();
       setMeetingUrl('');
@@ -536,7 +595,11 @@ export function TranscriptionMenu({
 
     return (
       <>
-        <PulsingPhone size={14} color={phoneIconColor} $shouldPulse={shouldPulseYellow} />
+        <PulsingPhone
+          size={14}
+          color={phoneIconColor}
+          $shouldPulse={shouldPulseYellow}
+        />
         {showActiveState && !extensionMode ? (
           <>
             <StatusIndicator $status={currentStatus} />
@@ -551,7 +614,47 @@ export function TranscriptionMenu({
     );
   };
 
+  // Same status colouring as the phone; a mic says the room is the source.
+  const TriggerIcon = inRoomMode ? Mic : Phone;
+
+  const renderInRoomTrigger = () => {
+    const icon = (
+      <PulsingMic
+        size={collapsed ? 18 : 14}
+        color={phoneIconColor}
+        $shouldPulse={shouldPulseYellow}
+      />
+    );
+    if (collapsed) {
+      return (
+        <CollapsedTriggerButton $phoneStatus={effectivePhoneStatus}>
+          {icon}
+        </CollapsedTriggerButton>
+      );
+    }
+    if (inRoomStarting) {
+      return (
+        <TriggerButton $isActive $phoneStatus={effectivePhoneStatus}>
+          {icon}
+          Starting…
+        </TriggerButton>
+      );
+    }
+    return (
+      <SplitButton
+        onRightClick={handlePauseToggle}
+        rightSlot={isPaused ? <Play size={14} /> : <Pause size={14} />}
+      >
+        {icon}
+        <StatusIndicator $status="transcribing" />
+        {isPaused ? 'Paused' : 'Live'}
+      </SplitButton>
+    );
+  };
+
   const renderTrigger = () => {
+    if (inRoom.isActive) return renderInRoomTrigger();
+
     if (showActiveState && !extensionMode) {
       return (
         <SplitButton
@@ -573,19 +676,22 @@ export function TranscriptionMenu({
               $shouldPulse={shouldPulseYellow}
             />
           ) : (
-            <Phone size={18} className="phone-icon" />
+            <TriggerIcon size={18} className="phone-icon" />
           )}
         </CollapsedTriggerButton>
       );
     }
 
     return (
-      <TriggerButton $isActive={showActiveState} $phoneStatus={effectivePhoneStatus}>
+      <TriggerButton
+        $isActive={showActiveState}
+        $phoneStatus={effectivePhoneStatus}
+      >
         {extensionMode ? (
           renderMainButtonContent()
         ) : (
           <>
-            <Phone size={14} className="phone-icon" />
+            <TriggerIcon size={14} className="phone-icon" />
             Transcription
           </>
         )}
@@ -741,10 +847,28 @@ export function TranscriptionMenu({
       <Popover.Content side="top" align="start" sideOffset={8}>
         <MenuContainer>
           <Text size="2" weight="medium">
-            {extensionMode ? 'Extension Transcription' : 'Meeting Transcription'}
+            {inRoomMode
+              ? 'In-Room Transcription'
+              : extensionMode
+                ? 'Extension Transcription'
+                : 'Meeting Transcription'}
           </Text>
 
-          {extensionMode ? renderExtensionPanel() : renderVexaPanel()}
+          {inRoomMode ? (
+            <InRoomTranscriptionPanel
+              recording={inRoom}
+              language={language}
+              canStart={sessionId != null}
+              isPaused={isPaused}
+              speakerDetection={
+                capabilities?.in_room_speaker_detection ?? false
+              }
+            />
+          ) : extensionMode ? (
+            renderExtensionPanel()
+          ) : (
+            renderVexaPanel()
+          )}
 
           {!playlistId && (
             <Text size="1" color="gray">

@@ -4,8 +4,10 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
+from dna.audio_recordings import AudioRecordingManager
 from dna.events import EventPublisher, EventType, get_event_publisher
 from dna.models.stored_segment import StoredSegmentCreate
+from dna.models.transcription import MeetingMode
 from dna.storage_providers.storage_provider_base import (
     StorageProviderBase,
     get_storage_provider,
@@ -29,11 +31,31 @@ class TranscriptionService:
         storage_provider: StorageProviderBase | None = None,
         event_publisher: EventPublisher | None = None,
     ):
+        # The video-conference provider. Providers for other meeting modes
+        # are created on first use; see ``provider_for``.
         self.transcription_provider = transcription_provider
         self.storage_provider = storage_provider
         self.event_publisher = event_publisher
+        self._mode_providers: dict[MeetingMode, TranscriptionProviderBase] = {}
+        self.recordings = AudioRecordingManager(self)
         self._subscribed_meetings: set[str] = set()
         self._meeting_to_session: dict[str, str] = {}
+
+    def provider_for(self, mode: MeetingMode) -> TranscriptionProviderBase:
+        """The transcription provider for a meeting mode.
+
+        The mode is chosen per session, so one deployment can run a provider
+        for each side by side.
+        """
+        if mode == MeetingMode.VIDEO_CONFERENCE:
+            if self.transcription_provider is None:
+                self.transcription_provider = get_transcription_provider()
+            return self.transcription_provider
+        provider = self._mode_providers.get(mode)
+        if provider is None:
+            provider = get_transcription_provider(mode)
+            self._mode_providers[mode] = provider
+        return provider
 
     async def init_providers(self) -> None:
         """Initialize providers if not already set."""
@@ -332,6 +354,40 @@ class TranscriptionService:
             str(playlist_id), speaker, confirmed, pending, ts
         )
 
+    async def relabel_segments(
+        self,
+        session_id: str,
+        playlist_id: str,
+        version_id: str,
+        segments: list[dict[str, Any]],
+    ) -> int:
+        """Store and broadcast corrected speakers for segments already stored.
+
+        Used when a transcriber changes its mind about who spoke. The segments
+        go back to the version they were first stored under, which may no
+        longer be the session's in-review version. Pause does not apply: this
+        corrects what is already in the transcript rather than adding to it.
+        User edits and rename rules are honoured as for any transcriber
+        update.
+        """
+        if self.storage_provider is None or self.event_publisher is None:
+            logger.error("Providers not initialized")
+            return 0
+        dna_session = await self.storage_provider.get_session(str(session_id))
+        return await self._store_and_broadcast(
+            playlist_id=playlist_id,
+            version_id=version_id,
+            resumed_at=None,
+            # No frame speaker: clients key live (pending) text by it, and a
+            # correction must not disturb the text in progress.
+            speaker=None,
+            confirmed=segments,
+            pending=[],
+            ts=datetime.now(timezone.utc).isoformat(),
+            session_id=str(session_id),
+            speaker_renames=getattr(dna_session, "speaker_renames", None),
+        )
+
     async def _store_extension_by_playlist(
         self,
         playlist_id: str,
@@ -530,6 +586,9 @@ class TranscriptionService:
         logger.info("Closing transcription service...")
         if self.transcription_provider:
             await self.transcription_provider.close()
+        for provider in self._mode_providers.values():
+            await provider.close()
+        self._mode_providers.clear()
         self._subscribed_meetings.clear()
         self._meeting_to_session.clear()
         logger.info("Transcription service closed")

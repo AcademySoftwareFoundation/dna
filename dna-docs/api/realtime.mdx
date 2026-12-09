@@ -5,15 +5,17 @@ title: Real-time
 
 # Real-time
 
-The backend has two WebSocket endpoints. Neither appears in the OpenAPI
+The backend has three WebSocket endpoints. None appears in the OpenAPI
 reference, so they are described here.
 
 | Endpoint | Direction | Authentication | Available |
 |---|---|---|---|
 | `/ws` | Server → client events | None | Always |
 | `/transcription/extension/ingest` | Client → server transcript frames | `token` and `key` query parameters | When `DNA_ENABLE_EXTENSION_TRANSCRIPTION=true` |
+| `/ws/sessions/{session_id}/audio` | Client → server microphone audio | `token` query parameter | When `DNA_ENABLE_IN_ROOM_TRANSCRIPTION=true` |
 
-All frames are JSON text messages.
+All frames are JSON text messages, except the audio frames on the in-room
+socket, which are binary.
 
 ## Event stream: `/ws`
 
@@ -196,3 +198,72 @@ async def main():
 
 asyncio.run(main())
 ```
+
+## In-room audio: `/ws/sessions/{session_id}/audio`
+
+Streams a microphone to DNA for transcription when a review is held in one
+room rather than on a call. The DNA web app is one client; anything that can
+open a WebSocket and produce PCM can be another.
+
+1. Connect with `?token=<bearer token>`. The server closes with code `1008`
+   if in-room transcription is disabled, the token is invalid, or the session
+   does not exist.
+2. Send a start message:
+
+   ```json
+   {"type": "start", "language": "en", "sample_rate": 16000, "max_speakers": 2}
+   ```
+
+   `language` is an ISO 639-1 code; omit it or send `""` to auto-detect.
+   `sample_rate` is optional and must be `16000` if present.
+   `max_speakers` is optional: the number of people speaking, 1 to 10. With
+   speaker detection on, no more than that many speakers are created; leave
+   it out when the number is not known.
+3. Wait for the `ready` message. The first start after the transcription
+   server restarts can take a minute or two while it loads its model.
+4. Send audio as **binary** frames: 16 kHz, mono, little-endian 32-bit float
+   PCM, about 100 ms (1600 samples, 6400 bytes) per frame. Frames that are
+   empty, not a whole number of samples, or larger than 256 kB are ignored.
+5. Send `{"type": "stop"}` or close the socket to finish. The server keeps
+   listening to the transcriber for a few seconds so the last words spoken are
+   not lost, then closes.
+
+### Reconnecting
+
+`ready` carries a `recording_id`. If the socket drops without a `stop` (any
+close code other than `1000` or `1001`), the server holds the recording for
+90 seconds. Connect again and add `"resume": "<recording_id>"` to the start
+message to carry on with it: `ready` comes back at once with
+`"resumed": true`, and the speakers already detected keep their labels. Send
+the audio captured while disconnected first, in order; the server accepts it
+faster than real time. If the recording is no longer held (the 90 seconds
+passed, or the backend restarted), a new recording starts and `ready` has a
+new `recording_id` and no `resumed`.
+
+The server answers `{"type": "ping"}` with `pong`, which a client can use to
+notice a dead connection sooner than the network stack reports it.
+
+Server messages:
+
+| Message | Meaning |
+|---|---|
+| `{"type": "ready", "recording_id": "..."}` | The transcriber is ready; start sending audio. `"resumed": true` when an earlier recording was picked up again. |
+| `{"type": "transcriber", "status": "reconnecting"}` | The backend lost its transcriber connection and is retrying. Keep sending audio; up to 30 s is buffered. |
+| `{"type": "transcriber", "status": "ready"}` | The transcriber is back. |
+| `{"type": "stopped", "reason": "superseded"}` | Another client started recording the same session; this one was closed. |
+| `{"type": "error", "error": "..."}` | Recording cannot continue; the socket closes after this. The text is suitable to show to a user. |
+| `{"type": "pong", "ts": ...}` | Reply to `{"type": "ping", "ts": ...}`. |
+
+Transcript text does not come back on this socket. Segments are stored
+against the session's in-review version and broadcast on `/ws` as `transcript`
+frames, exactly as for a meeting bot. Completed segments carry `Speaker 1`,
+`Speaker 2`, and so on when speaker detection is on
+(`DNA_IN_ROOM_SPEAKER_DETECTION`); text still in progress, and every segment
+when detection is off or unavailable, carries `Speaker`. The labels separate
+voices within one recording and do not identify anyone. DNA revisits its
+labels as it hears more: a segment whose speaker changed arrives again as a
+`transcript` frame with the same `segment_id`, the new `speaker`, and a null
+frame-level `speaker`.
+The audio itself is transcribed and discarded; DNA does not store it.
+Pausing transcription on the session discards incoming segments while paused.
+

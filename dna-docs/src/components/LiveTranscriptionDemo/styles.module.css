@@ -109,6 +109,17 @@
   }
 }
 
+/* The in-room menu is as wide as its longest line of help text allows,
+   which in the app spills over the review area. Here it keeps to the
+   sidebar's width (340px less the footer's padding), so it never covers the
+   Transcript panel. The menu renders in a portal, so it is picked out by the
+   in-room panel's microphone label. */
+:global(.rt-PopoverContent):has(:global(#in-room-mic-label)) {
+  box-sizing: border-box;
+  width: 312px;
+  max-width: calc(100vw - 32px);
+}
+
 /* The demo's height before it loads. */
 .placeholder {
   height: 382px;

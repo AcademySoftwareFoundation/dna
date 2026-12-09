@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import clsx from 'clsx';
+import {Check, Pencil, Users} from 'lucide-react';
 import * as I from '../LiveUiDemo/icons';
 import uiStyles from '../LiveUiDemo/styles.module.css';
 import {TRANSCRIPTS} from './transcripts';
@@ -8,6 +9,16 @@ import styles from './styles.module.css';
 /** Pause after a word, and the longer one after a sentence ends. */
 const WORD_MS = 140;
 const SENTENCE_MS = 550;
+
+/** Renaming a speaker: one key press of the name typing itself out. */
+const TYPE_MS = 90;
+
+/**
+ * Where the in-room demo's speaker rename has got to: Edit clicked, the
+ * name typing itself into the first speaker's field, typed, applied to
+ * every line from that voice, and Done.
+ */
+export type RenameStage = 'idle' | 'editing' | 'typing' | 'typed' | 'applied' | 'done';
 
 const endsSentence = (word: string) => /[.!?…]["')]?$/.test(word);
 
@@ -52,6 +63,9 @@ export function TranscriptFeed({
   loop = false,
   allTabs = false,
   statusDot = true,
+  anonymous = false,
+  ended = false,
+  onRenameStage,
 }: {
   /** The in-review version's name, or null for none. */
   targetName: string | null;
@@ -66,6 +80,19 @@ export function TranscriptFeed({
   allTabs?: boolean;
   /** Show the connection dot beside the status text. */
   statusDot?: boolean;
+  /**
+   * Label voices as in-room transcription does: "Speaker 1", "Speaker 2" in
+   * order of first appearance, and plain "Speaker" while a line is spoken.
+   */
+  anonymous?: boolean;
+  /** The recording has stopped: the line being spoken is kept as it stands. */
+  ended?: boolean;
+  /**
+   * With `anonymous`: offer the app's Edit mode, where clicking the first
+   * speaker's name types out who it is and Apply to all renames that voice
+   * everywhere. Reports each stage, for a guide to follow.
+   */
+  onRenameStage?: (stage: RenameStage) => void;
 }) {
   // What the feed is currently streaming to, and where it is in the text.
   const [streamingTo, setStreamingTo] = useState<string | null>(null);
@@ -76,7 +103,17 @@ export function TranscriptFeed({
   const nextTranscriptRef = useRef(0);
   const [finished, setFinished] = useState(false);
 
+  const [stage, setStage] = useState<RenameStage>('idle');
+  /** How much of the first speaker's name has typed itself in. */
+  const [typed, setTyped] = useState(0);
+  /** Apply to all has been clicked: the name sticks, in and out of Edit mode. */
+  const [renamed, setRenamed] = useState(false);
+  useEffect(() => onRenameStage?.(stage), [stage, onRenameStage]);
+
   useEffect(() => {
+    setStage('idle');
+    setTyped(0);
+    setRenamed(false);
     setStreamingTo(null);
     setSegments([]);
     cursorRef.current = null;
@@ -156,13 +193,51 @@ export function TranscriptFeed({
 
   // Keep the newest words in view.
   const listRef = useRef<HTMLDivElement>(null);
+  const editing = stage !== 'idle' && stage !== 'done';
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  // Follow new words, but like the app hold still while editing.
   useEffect(() => {
     const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
+    if (list && !editingRef.current) list.scrollTop = list.scrollHeight;
   }, [segments]);
+  // Editing starts at the top, where the name to change is, and Done leaves
+  // the view there, so the renamed lines stay in sight.
+  useEffect(() => {
+    const list = listRef.current;
+    if (list && editing) list.scrollTop = 0;
+  }, [editing]);
 
   const live = shown && streamingTo !== null && !finished;
-  const shownSegments = shown ? segments : [];
+  const shownSegments = (shown ? segments : []).map((segment) =>
+    ended && segment.pending ? {...segment, pending: false} : segment,
+  );
+  // The voice being named is the first one heard; its real name is the
+  // sample transcript's.
+  const firstName = shownSegments[0]?.speaker ?? '';
+  const canRename = anonymous && !!onRenameStage && shownSegments.some((segment) => !segment.pending);
+  useEffect(() => {
+    if (stage !== 'typing') return;
+    if (typed >= firstName.length) {
+      setStage('typed');
+      return;
+    }
+    const timer = setTimeout(() => setTyped((n) => n + 1), TYPE_MS);
+    return () => clearTimeout(timer);
+  }, [stage, typed, firstName]);
+
+  const speakerLabels = (() => {
+    if (!anonymous) return shownSegments.map((segment) => segment.speaker);
+    const numbers = new Map<string, number>();
+    return shownSegments.map((segment, i) => {
+      if (!numbers.has(segment.speaker)) numbers.set(segment.speaker, numbers.size + 1);
+      if (segment.pending) return 'Speaker';
+      if (renamed && segment.speaker === firstName) return firstName;
+      if (i === 0 && stage === 'typing') return firstName.slice(0, typed);
+      if (i === 0 && stage === 'typed') return firstName;
+      return `Speaker ${numbers.get(segment.speaker)}`;
+    });
+  })();
 
   return (
     <div className={styles.transcript}>
@@ -185,6 +260,16 @@ export function TranscriptFeed({
           {live
             ? `Live • ${shownSegments.length} segment${shownSegments.length === 1 ? '' : 's'}`
             : 'Connected - waiting for transcript'}
+          {canRename && (
+            <button
+              type="button"
+              data-demo-rename="toggle"
+              className={clsx(styles.editToggle, editing && styles.editToggleActive)}
+              onClick={() => setStage(editing ? 'done' : renamed ? 'applied' : 'editing')}>
+              {editing ? <Check size={11} /> : <Pencil size={11} />}
+              {editing ? 'Done' : 'Edit'}
+            </button>
+          )}
         </div>
 
         {shownSegments.length === 0 ? (
@@ -196,13 +281,50 @@ export function TranscriptFeed({
           <div ref={listRef} className={styles.segmentList}>
             {shownSegments.map((segment, i) => {
               // The app shows the speaker once per run of their segments.
-              const prev = i > 0 ? shownSegments[i - 1] : null;
-              const showSpeaker = !prev || prev.speaker !== segment.speaker;
+              const speaker = speakerLabels[i];
+              const showSpeaker = i === 0 || speakerLabels[i - 1] !== speaker;
+              // Edit mode, as in the app: every finished line gets its own
+              // speaker and text fields.
+              if (editing && !segment.pending) {
+                const first = i === 0;
+                return (
+                  <div key={i} className={clsx(styles.segment, styles.segmentFirst)}>
+                    <div className={styles.segmentHeader}>
+                      <input
+                        readOnly
+                        aria-label="Speaker"
+                        inputMode="none"
+                        data-demo-rename={first ? 'speaker' : undefined}
+                        className={styles.speakerInput}
+                        value={speaker}
+                        onClick={first && stage === 'editing' ? () => setStage('typing') : undefined}
+                      />
+                      <span className={styles.headerRight}>
+                        {first && stage === 'typed' && (
+                          <button
+                            type="button"
+                            data-demo-rename="apply"
+                            className={styles.actionButton}
+                            onClick={() => {
+                              setRenamed(true);
+                              setStage('applied');
+                            }}>
+                            <Users size={11} />
+                            Apply to all
+                          </button>
+                        )}
+                        <span className={styles.timestamp}>{segment.time}</span>
+                      </span>
+                    </div>
+                    <p className={clsx(styles.segmentText, styles.textField)}>{segment.text}</p>
+                  </div>
+                );
+              }
               return (
                 <div key={i} className={clsx(styles.segment, showSpeaker && styles.segmentFirst)}>
                   {showSpeaker && (
                     <div className={styles.segmentHeader}>
-                      <span className={styles.speaker}>{segment.speaker}</span>
+                      <span className={styles.speaker}>{speaker}</span>
                       <span className={styles.timestamp}>{segment.time}</span>
                     </div>
                   )}

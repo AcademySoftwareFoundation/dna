@@ -4,6 +4,7 @@ Abstract base class for transcription providers and factory function.
 """
 
 import os
+from collections.abc import Awaitable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Callable, Coroutine, Optional
 
@@ -11,6 +12,7 @@ from dna.models.stored_segment import StoredSegment
 from dna.models.transcription import (
     DEFAULT_TRANSCRIPTION_LANGUAGE,
     DEFAULT_TRANSCRIPTION_LANGUAGES,
+    MeetingMode,
     TranscriptionLanguagesResponse,
 )
 
@@ -26,6 +28,45 @@ if TYPE_CHECKING:
 _SEGMENT_EDIT_FIELDS = ("original", "edited_at", "edited_by")
 
 EventCallback = Callable[[str, dict[str, Any]], Coroutine[Any, Any, None]]
+
+# Audio stream callbacks. Segments are dicts in the shape the extension
+# ingest route takes (``segment_id``, ``text``, ``speaker``, times).
+TranscriptCallback = Callable[
+    [list[dict[str, Any]], list[dict[str, Any]]], Awaitable[None]
+]
+StatusCallback = Callable[[dict[str, Any]], Awaitable[None]]
+RelabelCallback = Callable[[list[dict[str, Any]]], Awaitable[None]]
+
+# Attribution for speech whose speaker is not (or not yet) known.
+UNKNOWN_SPEAKER = "Speaker"
+
+
+class AudioStreamError(Exception):
+    """An audio stream cannot transcribe; the message is safe to show a user."""
+
+
+class AudioStream:
+    """One live audio stream being transcribed by a provider.
+
+    Returned by ``TranscriptionProviderBase.open_audio_stream``. Audio is
+    16 kHz mono little-endian float32 PCM. Nothing a stream is fed may be
+    written to disk: audio is transcribed and discarded.
+    """
+
+    async def start(self) -> None:
+        """Connect and wait until audio can be fed.
+
+        Raises ``AudioStreamError`` if the transcriber cannot be used.
+        """
+        raise NotImplementedError()
+
+    def feed(self, chunk: bytes) -> None:
+        """Hand over a chunk of audio. Must not block."""
+        raise NotImplementedError()
+
+    async def stop(self) -> None:
+        """Finish, delivering whatever was said up to this point."""
+        raise NotImplementedError()
 
 
 class TranscriptionProviderBase:
@@ -136,6 +177,34 @@ class TranscriptionProviderBase:
         """Dispatch a bot to join a meeting and start transcription."""
         raise NotImplementedError()
 
+    async def open_audio_stream(
+        self,
+        session_id: str,
+        on_transcript: TranscriptCallback,
+        on_status: StatusCallback,
+        on_relabel: Optional[RelabelCallback] = None,
+        language: Optional[str] = None,
+        hotwords: Optional[str] = None,
+        max_speakers: Optional[int] = None,
+    ) -> AudioStream:
+        """Open a stream that transcribes audio DNA is given directly.
+
+        For providers that transcribe a microphone (in-room meetings) rather
+        than joining a call. The stream is returned unstarted.
+
+        - ``on_transcript(confirmed, pending)``: segments as they are
+          transcribed; ``confirmed`` are final, ``pending`` may still change.
+        - ``on_status(message)``: ``{"type": "transcriber", "status":
+          "reconnecting" | "ready"}`` while the provider recovers on its own,
+          and ``{"type": "error", "error": "..."}`` when it cannot continue.
+        - ``on_relabel(segments)``: confirmed segments whose speaker the
+          provider has since changed its mind about.
+        - ``language``: ISO 639-1 code, or None to auto-detect.
+        - ``hotwords``: terms the transcriber should favour, comma separated.
+        - ``max_speakers``: how many people are speaking, when known.
+        """
+        raise NotImplementedError()
+
     async def stop_bot(self, platform: "Platform", meeting_id: str) -> bool:
         """Stop a bot that is currently in a meeting."""
         raise NotImplementedError()
@@ -206,8 +275,35 @@ class TranscriptionProviderBase:
         pass
 
 
-def get_transcription_provider() -> TranscriptionProviderBase:
-    """Factory function to get the configured transcription provider."""
+def get_in_room_transcription_provider() -> TranscriptionProviderBase:
+    """The provider for in-room meetings, from ``IN_ROOM_TRANSCRIPTION_PROVIDER``.
+
+    It must implement ``open_audio_stream``.
+    """
+    provider_type = os.getenv("IN_ROOM_TRANSCRIPTION_PROVIDER", "whisperlive")
+
+    if provider_type == "whisperlive":
+        from dna.transcription_providers.whisperlive import (
+            WhisperLiveTranscriptionProvider,
+        )
+
+        return WhisperLiveTranscriptionProvider()
+
+    raise ValueError(f"Unknown in-room transcription provider: {provider_type}")
+
+
+def get_transcription_provider(
+    mode: MeetingMode = MeetingMode.VIDEO_CONFERENCE,
+) -> TranscriptionProviderBase:
+    """Factory function to get the transcription provider for a meeting mode.
+
+    A deployment can offer both modes at once, each with its own provider:
+    ``TRANSCRIPTION_PROVIDER`` for video conferences and
+    ``IN_ROOM_TRANSCRIPTION_PROVIDER`` for in-room meetings.
+    """
+    if mode == MeetingMode.IN_ROOM:
+        return get_in_room_transcription_provider()
+
     provider_type = os.getenv("TRANSCRIPTION_PROVIDER", "vexa")
 
     if provider_type == "vexa":
