@@ -7,11 +7,11 @@ on:
   push:
     branches: [ main, develop ]
     paths:
-      - 'frontend/**/*.{ts,tsx,json,css,md}'
+      - 'frontend/**/*.{ts,tsx,js,cjs,mjs,json,css,md}'
   pull_request:
     branches: [ main, develop ]
     paths:
-      - 'frontend/**/*.{ts,tsx,json,css,md}'
+      - 'frontend/**/*.{ts,tsx,js,cjs,mjs,json,css,md}'
 
 jobs:
   format-and-typecheck:
@@ -37,6 +37,10 @@ jobs:
     - name: Check code formatting with Prettier
       working-directory: ./frontend
       run: npm run format:check
+
+    - name: Lint
+      working-directory: ./frontend
+      run: npm run lint
       
     - name: Type check
       working-directory: ./frontend

@@ -163,6 +163,7 @@ export function useAISuggestion({
           options
         );
       } catch {
+        // Errors are already recorded on generation state.
       }
     },
     [playlistId, versionId, userEmail]

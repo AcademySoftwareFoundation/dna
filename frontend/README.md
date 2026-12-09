@@ -121,9 +121,9 @@ A React application built with:
 
 The app imports and uses the `@dna/core` package.
 
-## Code Formatting and Type Checking
+## Code Formatting, Linting, and Type Checking
 
-The frontend uses [Prettier](https://prettier.io/) for code formatting and TypeScript for type checking. These tools are automatically checked in CI on pull requests.
+The frontend uses [Prettier](https://prettier.io/) for code formatting, [ESLint](https://eslint.org/) for static analysis, and TypeScript for type checking. These tools are automatically checked in CI on pull requests. ESLint covers `@dna/app` and `@dna/core` (`eslint.config.js` in each package). `@dna/app` also enables the React hooks and React refresh plugins.
 
 ### Formatting Your Code
 
@@ -144,6 +144,26 @@ npm run format:check
 ```
 
 This command will fail if any files need formatting, which is useful for CI checks.
+
+### Linting
+
+From the `frontend/` directory:
+
+```bash
+npm run lint       # report findings in every workspace
+npm run lint:fix   # apply ESLint's automatic fixes
+```
+
+`npm run lint:fix` rewrites files in place. It does not fix every finding. Run `npm run lint` afterward. It must exit 0 before a change is ready. Warnings do not fail the command. Fix any remaining errors by hand. Do not disable a rule to get a clean run unless the report is a false positive, and then leave a short reason on the disable comment.
+
+Lint one package:
+
+```bash
+npm run lint --workspace=@dna/app
+npm run lint --workspace=@dna/core
+npm run lint:fix --workspace=@dna/app
+npm run lint:fix --workspace=@dna/core
+```
 
 ### Type Checking
 

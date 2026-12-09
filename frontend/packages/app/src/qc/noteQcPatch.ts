@@ -66,7 +66,7 @@ function coerceRecipientJsonString(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (Array.isArray(value)) return JSON.stringify(value);
   if (typeof value === 'string') {
-    let s = value.trim();
+    const s = value.trim();
     if (!s) return '[]';
     try {
       const once = JSON.parse(s);

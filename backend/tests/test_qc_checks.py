@@ -14,7 +14,7 @@ from main import (
 
 from dna.models.draft_note import DraftNote
 from dna.models.entity import Version
-from dna.models.qc_check import NoteQCCheck, NoteQCCheckCreate, NoteQCLLMOutput
+from dna.models.qc_check import NoteQCCheck, NoteQCLLMOutput
 
 
 def _sample_check(check_id: str = "507f1f77bcf86cd799439011", **kwargs) -> NoteQCCheck:

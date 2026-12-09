@@ -1,6 +1,5 @@
 """Tests for main FastAPI application."""
 
-from pathlib import Path
 from unittest import mock
 
 import pytest

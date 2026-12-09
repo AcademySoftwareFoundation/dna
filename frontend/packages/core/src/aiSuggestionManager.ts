@@ -145,6 +145,7 @@ export class AISuggestionManager {
       try {
         callback(playlistId, versionId, state);
       } catch {
+        // One listener failure must not stop the rest.
       }
     }
   }
@@ -158,6 +159,7 @@ export class AISuggestionManager {
       try {
         callback(playlistId, versionId, response);
       } catch {
+        // One listener failure must not stop the rest.
       }
     }
   }
@@ -270,8 +272,7 @@ export class AISuggestionManager {
       }
     })();
 
-    let tracked: Promise<GenerateNoteResponse>;
-    tracked = promise.finally(() => {
+    const tracked = promise.finally(() => {
       if (this.inFlightByKey.get(requestKey) === tracked) {
         this.inFlightByKey.delete(requestKey);
       }
