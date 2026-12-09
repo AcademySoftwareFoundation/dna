@@ -177,6 +177,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// Hook is exported beside its provider.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export function useToast(): ToastContextValue {
   const context = useContext(ToastContext);
   if (!context) {
