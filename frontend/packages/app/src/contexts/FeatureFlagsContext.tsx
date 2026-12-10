@@ -18,7 +18,9 @@ function readEnvOverride(envValue: string | undefined): boolean | null {
   return null;
 }
 
-const ENV_TRANSCRIPTION = readEnvOverride(import.meta.env.VITE_FEATURE_TRANSCRIPTION);
+const ENV_TRANSCRIPTION = readEnvOverride(
+  import.meta.env.VITE_FEATURE_TRANSCRIPTION
+);
 const ENV_IN_REVIEW = readEnvOverride(import.meta.env.VITE_FEATURE_IN_REVIEW);
 const ENV_AI = readEnvOverride(import.meta.env.VITE_FEATURE_AI);
 const ENV_SESSIONS = readEnvOverride(import.meta.env.VITE_FEATURE_SESSIONS);
@@ -41,7 +43,9 @@ interface FeatureFlagsContextValue {
   setSessionsEnabled: (enabled: boolean) => void;
 }
 
-const FeatureFlagsContext = createContext<FeatureFlagsContextValue | null>(null);
+const FeatureFlagsContext = createContext<FeatureFlagsContextValue | null>(
+  null
+);
 
 export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
   const [transcriptionBase, setTranscriptionState] = useState(() => {
@@ -110,11 +114,7 @@ export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
         inReviewLocked: ENV_IN_REVIEW !== null || transcriptionEnabled,
         sessionsLocked: ENV_SESSIONS !== null,
         transcriptionLockReason:
-          ENV_TRANSCRIPTION !== null
-            ? 'pipeline'
-            : aiEnabled
-              ? 'ai'
-              : null,
+          ENV_TRANSCRIPTION !== null ? 'pipeline' : aiEnabled ? 'ai' : null,
         inReviewLockReason:
           ENV_IN_REVIEW !== null
             ? 'pipeline'

@@ -84,7 +84,10 @@ describe('useSessionSetInReview', () => {
 
   it('sets in-review on the active playlist', async () => {
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     });
     const updated = session({
       in_review_playlist_id: '46',
@@ -108,7 +111,10 @@ describe('useSessionSetInReview', () => {
 
   it('clears the pin when taking over a pinned in-review', async () => {
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     });
     updateSessionInReview.mockResolvedValue(
       session({
@@ -133,7 +139,10 @@ describe('useSessionSetInReview', () => {
 
   it('stops and toasts when the session in-review is pinned', async () => {
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     });
     const conflict = Object.assign(new Error('pinned'), {
       response: { status: 409 },
@@ -151,7 +160,10 @@ describe('useSessionSetInReview', () => {
 
   it('sends the version id when pinning, and only the flag when unpinning', async () => {
     const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
     });
     updateSessionInReview.mockResolvedValue(session());
 
@@ -187,7 +199,9 @@ describe('useSessionInReviewEvents', () => {
 
     function Wrapper({ children }: { children: ReactNode }) {
       return (
-        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
       );
     }
     renderHook(() => useSessionInReviewEvents('sess-1'), { wrapper: Wrapper });
@@ -226,7 +240,9 @@ describe('useSessionInReviewEvents', () => {
 
     function Wrapper({ children }: { children: ReactNode }) {
       return (
-        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+        <QueryClientProvider client={queryClient}>
+          {children}
+        </QueryClientProvider>
       );
     }
     renderHook(() => useSessionInReviewEvents('sess-1'), { wrapper: Wrapper });

@@ -60,9 +60,7 @@ function isNoOpSuggestion(text: string): boolean {
   );
 }
 
-function isUsableSuggestion(
-  text: string | null | undefined
-): text is string {
+function isUsableSuggestion(text: string | null | undefined): text is string {
   return (
     typeof text === 'string' &&
     text.trim().length > 0 &&
@@ -83,9 +81,8 @@ export class AISuggestionManager {
   private apiHandler: ApiHandler;
   private generationByKey: GenerationMap = new Map();
   private latestByKey = new Map<string, LatestSuggestion>();
-  private generationListeners = new Set<
-    AISuggestionGenerationStateChangeCallback
-  >();
+  private generationListeners =
+    new Set<AISuggestionGenerationStateChangeCallback>();
   private successListeners = new Set<AISuggestionGenerationSuccessCallback>();
   private debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private inFlightByKey = new Map<string, Promise<GenerateNoteResponse>>();

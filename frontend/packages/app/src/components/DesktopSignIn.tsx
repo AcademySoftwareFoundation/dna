@@ -76,7 +76,13 @@ export function DesktopSignIn() {
       if (deliveredRef.current) return;
       if (
         deliverDesktopAuth(
-          buildPayload(token, user, authProvider, selection.project, selection.playlist)
+          buildPayload(
+            token,
+            user,
+            authProvider,
+            selection.project,
+            selection.playlist
+          )
         )
       ) {
         deliveredRef.current = true;
@@ -99,9 +105,7 @@ export function DesktopSignIn() {
           </Message>
           <Message>
             Playlist:{' '}
-            <Email>
-              {selection?.playlist.code || selection?.playlist.id}
-            </Email>
+            <Email>{selection?.playlist.code || selection?.playlist.id}</Email>
           </Message>
           <Message>You can return to your desktop app.</Message>
         </AuthFormSection>

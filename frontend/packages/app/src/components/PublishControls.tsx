@@ -80,7 +80,9 @@ export function PublishControls({
         const hasContent =
           Boolean(note.content?.trim()) || Boolean(note.attachment_ids?.length);
         const needsPublishing =
-          !note.published || note.edited || Boolean(note.attachment_ids?.length);
+          !note.published ||
+          note.edited ||
+          Boolean(note.attachment_ids?.length);
         return hasContent && needsPublishing;
       }),
     [draftNotes]
