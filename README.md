@@ -97,9 +97,9 @@ DNA is built for:
 
 ## **Project Status**
 
-- 🚧 Early-stage (actively shaping the standard)
-- 🤝 Seeking industry feedback
-- 🧪 Validating real-world workflows
+- Early-stage (actively shaping the standard)
+- Seeking industry feedback
+- Validating real-world workflows
 
 ## **Adopters**
 
@@ -135,7 +135,7 @@ Studios using DNA, with their sites and logos, are listed in [ADOPTERS.md](ADOPT
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/14644/badge)](https://www.bestpractices.dev/projects/14644)
 
 
-## ☎️ Contributing and Developer Documentation
+## Contributing and Developer Documentation
 
 Documentation, including quick start, architecture, and API docs, are available on: [QUICKSTART.md](https://github.com/AcademySoftwareFoundation/dna/blob/main/QUICKSTART.md)
 
@@ -145,7 +145,7 @@ For information on how to contribute to DNA please visit: [CONTRIBUTING.md](http
 
 
 
-🏢 Project administration and Licensing
+Project administration and Licensing
 ---------------------------------------
 
 The DNA project is part of the [Academy Software
@@ -163,4 +163,3 @@ License](https://creativecommons.org/licenses/by/4.0/).
 
 DNA is developed in a single public repository:
 [https://github.com/AcademySoftwareFoundation/dna](https://github.com/AcademySoftwareFoundation/dna).
-
