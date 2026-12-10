@@ -7,11 +7,27 @@ on:
   push:
     branches: [ main, develop ]
     paths:
-      - 'frontend/**/*.{ts,tsx,js,cjs,mjs,json,css,md}'
+      - 'frontend/**/*.ts'
+      - 'frontend/**/*.tsx'
+      - 'frontend/**/*.js'
+      - 'frontend/**/*.cjs'
+      - 'frontend/**/*.mjs'
+      - 'frontend/**/*.json'
+      - 'frontend/**/*.css'
+      - 'frontend/**/*.md'
+      - '.github/workflows/frontend-formatting.yml'
   pull_request:
     branches: [ main, develop ]
     paths:
-      - 'frontend/**/*.{ts,tsx,js,cjs,mjs,json,css,md}'
+      - 'frontend/**/*.ts'
+      - 'frontend/**/*.tsx'
+      - 'frontend/**/*.js'
+      - 'frontend/**/*.cjs'
+      - 'frontend/**/*.mjs'
+      - 'frontend/**/*.json'
+      - 'frontend/**/*.css'
+      - 'frontend/**/*.md'
+      - '.github/workflows/frontend-formatting.yml'
 
 jobs:
   format-and-typecheck:
