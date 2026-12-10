@@ -30,8 +30,7 @@ interface EventContextValue {
 
 const EventContext = createContext<EventContextValue | null>(null);
 
-const WEBSOCKET_URL =
-  import.meta.env.VITE_WS_URL || 'ws://localhost:8000/ws';
+const WEBSOCKET_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8000/ws';
 
 interface EventProviderProps {
   children: ReactNode;
@@ -92,6 +91,8 @@ export function EventProvider({ children }: EventProviderProps) {
   );
 }
 
+// Hook is exported beside its provider.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export function useEventContext(): EventContextValue {
   const context = useContext(EventContext);
   if (!context) {
@@ -100,6 +101,8 @@ export function useEventContext(): EventContextValue {
   return context;
 }
 
+// Hook is exported beside its provider.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export function useEventClient(): DNAEventClient | null {
   const { client } = useEventContext();
   return client;

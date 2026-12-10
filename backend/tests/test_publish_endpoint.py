@@ -121,7 +121,7 @@ class TestPublishNotesEndpoint:
 
         mock_prodtrack.publish_note.assert_called_once()
         args = mock_prodtrack.publish_note.call_args[1]
-        assert [(l.type, l.id) for l in args["links"]] == [
+        assert [(link.type, link.id) for link in args["links"]] == [
             ("Shot", "42"),
             ("Version", "101"),
             ("Playlist", "100"),
@@ -172,7 +172,7 @@ class TestPublishNotesEndpoint:
         assert args["content"] == "Playlist-wide observation"
         assert args["author_email"] == "user@example.com"
         # The scratch pseudo-version link is dropped; real links pass through
-        assert [(l.type, l.id) for l in args["links"]] == [("Shot", "42")]
+        assert [(link.type, link.id) for link in args["links"]] == [("Shot", "42")]
 
         call_args = mock_storage.upsert_draft_note.call_args
         assert call_args[1]["version_id"] == SCRATCH_VERSION_ID
@@ -298,7 +298,7 @@ class TestPublishNotesEndpoint:
         args = mock_prodtrack.update_note.call_args[1]
         assert args["note_id"] == "505"
         assert args["content"] == "Edited content"
-        assert [(l.type, l.id) for l in args["links"]] == [("Playlist", "100")]
+        assert [(link.type, link.id) for link in args["links"]] == [("Playlist", "100")]
 
         mock_storage.upsert_draft_note.assert_called_once()
         call_args = mock_storage.upsert_draft_note.call_args
@@ -342,7 +342,7 @@ class TestPublishNotesEndpoint:
         assert response.json()["republished_count"] == 1
 
         args = mock_prodtrack.update_note.call_args[1]
-        assert [(l.type, l.id) for l in args["links"]] == [
+        assert [(link.type, link.id) for link in args["links"]] == [
             ("Version", "104"),
             ("Shot", "42"),
             ("Playlist", "100"),

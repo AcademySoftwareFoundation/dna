@@ -98,7 +98,9 @@ describe('SessionTabs', () => {
       />
     );
 
-    expect(screen.queryByRole('tab', { name: /Morning/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('tab', { name: /Morning/ })
+    ).not.toBeInTheDocument();
   });
 
   it('shows a tab per playlist, an in-review marker, and add playlist', () => {

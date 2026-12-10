@@ -186,12 +186,15 @@ export function EntitySearchInput({
 
   const showDropdown = isOpen && normalizeEntitySearchQuery(query).length > 0;
 
-  function handleSelect(entity: SearchResult) {
-    onChange([...value, entity]);
-    setQuery('');
-    setHighlightedIndex(0);
-    inputRef.current?.focus();
-  }
+  const handleSelect = useCallback(
+    (entity: SearchResult) => {
+      onChange([...value, entity]);
+      setQuery('');
+      setHighlightedIndex(0);
+      inputRef.current?.focus();
+    },
+    [onChange, setQuery, value]
+  );
 
   function handleRemove(entity: SearchResult) {
     onChange(
@@ -244,6 +247,7 @@ export function EntitySearchInput({
       highlightedIndex,
       onChange,
       dropdownLoading,
+      handleSelect,
     ]
   );
 

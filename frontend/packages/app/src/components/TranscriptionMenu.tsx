@@ -1,4 +1,10 @@
-import { useState, useCallback, useEffect } from 'react';
+import {
+  useState,
+  useCallback,
+  useEffect,
+  type ComponentPropsWithoutRef,
+  type ComponentType,
+} from 'react';
 import styled, { keyframes, useTheme } from 'styled-components';
 import {
   Phone,
@@ -11,6 +17,12 @@ import {
   Play,
 } from 'lucide-react';
 import { Button, TextField, Popover, Text } from '@radix-ui/themes';
+
+// @radix-ui/themes omits asChild from Popover.Trigger's types even though
+// the underlying Radix primitive supports it.
+const PopoverTrigger = Popover.Trigger as ComponentType<
+  ComponentPropsWithoutRef<typeof Popover.Trigger> & { asChild?: boolean }
+>;
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BotStatusEnum,
@@ -169,7 +181,9 @@ function getExtensionPhoneStatus(
   return 'disconnected';
 }
 
-function getExtensionStatusLabel(connection: ExtensionConnectionStatus): string {
+function getExtensionStatusLabel(
+  connection: ExtensionConnectionStatus
+): string {
   switch (connection) {
     case 'connected':
       return 'Connected — sending transcripts';
@@ -407,7 +421,10 @@ export function TranscriptionMenu({
 
   useEffect(() => {
     if (!extAvailable) return;
-    if (extConnection === 'needs_permission' || extConnection === 'connecting') {
+    if (
+      extConnection === 'needs_permission' ||
+      extConnection === 'connecting'
+    ) {
       setExtPromptPermission(true);
     } else if (extConnection === 'disconnected') {
       setExtPromptPermission(false);
@@ -439,8 +456,7 @@ export function TranscriptionMenu({
   const isAwaitingAdmission = currentStatus === 'waiting_room';
 
   const extensionMode = extAvailable;
-  const extAwaiting =
-    extPromptPermission && extConnection !== 'connected';
+  const extAwaiting = extPromptPermission && extConnection !== 'connected';
   const effectivePhoneStatus = extensionMode
     ? getExtensionPhoneStatus(extConnection, extAwaiting)
     : phoneStatus;
@@ -536,7 +552,11 @@ export function TranscriptionMenu({
 
     return (
       <>
-        <PulsingPhone size={14} color={phoneIconColor} $shouldPulse={shouldPulseYellow} />
+        <PulsingPhone
+          size={14}
+          color={phoneIconColor}
+          $shouldPulse={shouldPulseYellow}
+        />
         {showActiveState && !extensionMode ? (
           <>
             <StatusIndicator $status={currentStatus} />
@@ -580,7 +600,10 @@ export function TranscriptionMenu({
     }
 
     return (
-      <TriggerButton $isActive={showActiveState} $phoneStatus={effectivePhoneStatus}>
+      <TriggerButton
+        $isActive={showActiveState}
+        $phoneStatus={effectivePhoneStatus}
+      >
         {extensionMode ? (
           renderMainButtonContent()
         ) : (
@@ -735,13 +758,15 @@ export function TranscriptionMenu({
 
   return (
     <Popover.Root open={isOpen} onOpenChange={handleOpenChange}>
-      <Popover.Trigger asChild>
+      <PopoverTrigger asChild>
         <div style={{ display: 'inline-block' }}>{renderTrigger()}</div>
-      </Popover.Trigger>
+      </PopoverTrigger>
       <Popover.Content side="top" align="start" sideOffset={8}>
         <MenuContainer>
           <Text size="2" weight="medium">
-            {extensionMode ? 'Extension Transcription' : 'Meeting Transcription'}
+            {extensionMode
+              ? 'Extension Transcription'
+              : 'Meeting Transcription'}
           </Text>
 
           {extensionMode ? renderExtensionPanel() : renderVexaPanel()}

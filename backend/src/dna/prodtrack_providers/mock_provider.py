@@ -7,8 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
-THUMBNAIL_LOCAL = "__local__"
-
 from dna.models.entity import (
     ENTITY_MODELS,
     Asset,
@@ -23,6 +21,8 @@ from dna.models.entity import (
 )
 from dna.models.schema import SchemaField
 from dna.prodtrack_providers.prodtrack_provider_base import ProdtrackProviderBase
+
+THUMBNAIL_LOCAL = "__local__"
 
 _SG_TYPE_TO_DNA: dict[str, str] = {
     "Project": "project",
@@ -480,7 +480,6 @@ class MockProdtrackProvider(ProdtrackProviderBase):
     ) -> list[dict[str, Any]]:
         conn = self._get_conn()
         results: list[dict[str, Any]] = []
-        name_col = "name"
         for entity_type in entity_types:
             if entity_type == "user":
                 rows = conn.execute(

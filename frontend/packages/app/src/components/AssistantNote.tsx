@@ -302,7 +302,8 @@ const VersionChevronButton = styled.button<{ $atLimit: boolean }>`
   color: ${({ theme, $atLimit }) =>
     $atLimit ? theme.colors.text.muted : theme.colors.text.secondary};
   opacity: ${({ $atLimit }) => ($atLimit ? 0.5 : 1)};
-  transition: opacity ${({ theme }) => theme.transitions.fast},
+  transition:
+    opacity ${({ theme }) => theme.transitions.fast},
     color ${({ theme }) => theme.transitions.fast};
 
   &:hover:not(:disabled) {
@@ -423,7 +424,9 @@ export function AssistantNote({
         )}
 
         {error && !isLoading && (
-          <ErrorState>Failed to generate {t.note.lower}: {error.message}</ErrorState>
+          <ErrorState>
+            Failed to generate {t.note.lower}: {error.message}
+          </ErrorState>
         )}
 
         {showEmptyState && (
@@ -453,7 +456,9 @@ export function AssistantNote({
                     Copy
                   </ActionButton>
                 </Tooltip>
-                <Tooltip content={`Insert below your ${t.note.lower} (${getLabel('aiInsert')})`}>
+                <Tooltip
+                  content={`Insert below your ${t.note.lower} (${getLabel('aiInsert')})`}
+                >
                   <ActionButton
                     onClick={handleInsert}
                     aria-label={`Insert ${t.note.lower} below yours`}

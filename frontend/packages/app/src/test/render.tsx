@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components -- test render helper, not a fast-refresh module */
 import { type ReactElement, type ReactNode } from 'react';
 import { render, type RenderOptions } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

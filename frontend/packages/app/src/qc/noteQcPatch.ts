@@ -66,7 +66,7 @@ function coerceRecipientJsonString(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (Array.isArray(value)) return JSON.stringify(value);
   if (typeof value === 'string') {
-    let s = value.trim();
+    const s = value.trim();
     if (!s) return '[]';
     try {
       const once = JSON.parse(s);
@@ -136,19 +136,13 @@ function mergeAttributes(
 ): NoteQCAttributeSuggestion | undefined {
   const out: NoteQCAttributeSuggestion = { ...(fromPayload ?? {}) };
   if (explicit) {
-    const keys: (keyof NoteQCAttributeSuggestion)[] = [
-      'subject',
-      'version_status',
-      'to',
-      'cc',
-      'links',
-    ];
-    for (const key of keys) {
-      const v = explicit[key];
-      if (v !== undefined && v !== null) {
-        out[key] = v;
-      }
+    if (explicit.subject != null) out.subject = explicit.subject;
+    if (explicit.version_status != null) {
+      out.version_status = explicit.version_status;
     }
+    if (explicit.to != null) out.to = explicit.to;
+    if (explicit.cc != null) out.cc = explicit.cc;
+    if (explicit.links != null) out.links = explicit.links;
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

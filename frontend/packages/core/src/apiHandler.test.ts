@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import axios from 'axios';
-import { createApiHandler, ApiHandler, User } from './apiHandler';
+import { createApiHandler, User } from './apiHandler';
 
 vi.mock('axios');
 

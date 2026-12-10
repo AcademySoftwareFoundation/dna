@@ -13,7 +13,10 @@ import { SCRATCH_VERSION_ID, sessionInReviewForPlaylist } from '@dna/core';
 import type { Version } from '@dna/core';
 import { SplitButton } from './SplitButton';
 import { AddVersionInput } from './AddVersionInput';
-import { ExpandableSearch, type ExpandableSearchHandle } from './ExpandableSearch';
+import {
+  ExpandableSearch,
+  type ExpandableSearchHandle,
+} from './ExpandableSearch';
 import { SquareButton } from './SquareButton';
 import { VersionCard, NoteStatus } from './VersionCard';
 import { TranscriptionMenu } from './TranscriptionMenu';
@@ -28,11 +31,7 @@ import {
   useFollowInReview,
 } from '../hooks';
 import { useHotkeyAction, useHotkeyConfig } from '../hotkeys';
-import {
-  useFeatureFlags,
-  useNomenclature,
-  useNoteFocus,
-} from '../contexts';
+import { useFeatureFlags, useNomenclature, useNoteFocus } from '../contexts';
 
 interface SidebarProps {
   collapsed: boolean;
@@ -401,7 +400,9 @@ export function Sidebar({
     if (!playlistId) {
       return (
         <StateContainer>
-          <StateText>Select a {t.playlist.lower} to view {t.version.lowerPlural}</StateText>
+          <StateText>
+            Select a {t.playlist.lower} to view {t.version.lowerPlural}
+          </StateText>
         </StateContainer>
       );
     }
@@ -419,7 +420,9 @@ export function Sidebar({
       return (
         <StateContainer>
           <ErrorIcon />
-          <StateText>{error?.message || `Failed to load ${t.version.lowerPlural}`}</StateText>
+          <StateText>
+            {error?.message || `Failed to load ${t.version.lowerPlural}`}
+          </StateText>
         </StateContainer>
       );
     }
@@ -427,7 +430,9 @@ export function Sidebar({
     if ((!versions || versions.length === 0) && !hasScratch) {
       return (
         <StateContainer>
-          <StateText>No {t.version.lowerPlural} in this {t.playlist.lower}</StateText>
+          <StateText>
+            No {t.version.lowerPlural} in this {t.playlist.lower}
+          </StateText>
         </StateContainer>
       );
     }
@@ -499,7 +504,9 @@ export function Sidebar({
   };
 
   const collapseControl = (
-    <Tooltip content={`${collapsed ? 'Expand' : 'Collapse'} Sidebar (${getLabel('toggleSidebar')})`}>
+    <Tooltip
+      content={`${collapsed ? 'Expand' : 'Collapse'} Sidebar (${getLabel('toggleSidebar')})`}
+    >
       <CollapseButton
         onClick={() => onCollapsedChange(!collapsed)}
         aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}

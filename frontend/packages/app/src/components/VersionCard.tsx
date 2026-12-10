@@ -50,11 +50,11 @@ const Card = styled.div<{ $selected?: boolean }>`
   transition: all ${({ theme }) => theme.transitions.fast};
   border: 2px solid
     ${({ theme, $selected }) =>
-    $selected ? theme.colors.accent.main : 'transparent'};
+      $selected ? theme.colors.accent.main : 'transparent'};
 
   &:hover {
     border-color: ${({ theme, $selected }) =>
-    $selected ? theme.colors.accent.main : theme.colors.border.strong};
+      $selected ? theme.colors.accent.main : theme.colors.border.strong};
   }
 `;
 
@@ -164,7 +164,8 @@ const PinButton = styled.button<{ $pinned: boolean; $settling: boolean }>`
   color: ${({ theme, $pinned }) =>
     $pinned ? ACCENTS.pink.colors.main : theme.colors.text.muted};
   opacity: ${({ $pinned }) => ($pinned ? 1 : 0)};
-  transition: opacity ${({ theme }) => theme.transitions.fast},
+  transition:
+    opacity ${({ theme }) => theme.transitions.fast},
     color ${({ theme }) => theme.transitions.fast},
     filter ${({ theme }) => theme.transitions.fast};
 
@@ -237,7 +238,8 @@ const EyeToggle = styled.button`
   cursor: pointer;
   color: ${({ theme }) => theme.colors.text.muted};
   opacity: 0;
-  transition: opacity ${({ theme }) => theme.transitions.fast},
+  transition:
+    opacity ${({ theme }) => theme.transitions.fast},
     color ${({ theme }) => theme.transitions.fast},
     filter ${({ theme }) => theme.transitions.fast};
 
@@ -284,7 +286,8 @@ const RemoveToggle = styled.button`
   cursor: pointer;
   color: ${({ theme }) => theme.colors.text.muted};
   opacity: 0;
-  transition: opacity ${({ theme }) => theme.transitions.fast},
+  transition:
+    opacity ${({ theme }) => theme.transitions.fast},
     color ${({ theme }) => theme.transitions.fast},
     filter ${({ theme }) => theme.transitions.fast};
 
@@ -319,9 +322,12 @@ const RemoveToggle = styled.button`
 
 const statusColor = (theme: DefaultTheme, status: NoteStatus) => {
   switch (status) {
-    case 'published': return theme.colors.status.success;
-    case 'edited': return theme.colors.status.warning;
-    case 'draft': return theme.colors.status.info;
+    case 'published':
+      return theme.colors.status.success;
+    case 'edited':
+      return theme.colors.status.warning;
+    case 'draft':
+      return theme.colors.status.info;
   }
 };
 
@@ -353,7 +359,8 @@ const PortalPill = styled.div<{ $status: NoteStatus }>`
     border-radius: 4px;
     font-size: 12px;
     font-weight: 600;
-    background-color: ${({ theme, $status }) => statusColor(theme, $status) + '33'};
+    background-color: ${({ theme, $status }) =>
+      statusColor(theme, $status) + '33'};
     color: ${({ theme, $status }) => statusColor(theme, $status)};
   }
 `;
@@ -377,7 +384,15 @@ const Department = styled.span`
   color: ${({ theme }) => theme.colors.text.muted};
 `;
 
-function StatusBadge({ status, label, letter }: { status: NoteStatus; label: string; letter: string }) {
+function StatusBadge({
+  status,
+  label,
+  letter,
+}: {
+  status: NoteStatus;
+  label: string;
+  letter: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
 
@@ -401,19 +416,20 @@ function StatusBadge({ status, label, letter }: { status: NoteStatus; label: str
       >
         {letter}
       </StatusIcon>
-      {pos && createPortal(
-        <PortalPill
-          $status={status}
-          style={{
-            top: pos.top,
-            right: pos.right,
-            transform: 'translateY(-100%) translateY(-6px)',
-          }}
-        >
-          <span>{label}</span>
-        </PortalPill>,
-        document.body
-      )}
+      {pos &&
+        createPortal(
+          <PortalPill
+            $status={status}
+            style={{
+              top: pos.top,
+              right: pos.right,
+              transform: 'translateY(-100%) translateY(-6px)',
+            }}
+          >
+            <span>{label}</span>
+          </PortalPill>,
+          document.body
+        )}
     </>
   );
 }
@@ -440,17 +456,23 @@ export function VersionCard({
 
   const getStatusLetter = (status: NoteStatus) => {
     switch (status) {
-      case 'published': return 'P';
-      case 'edited': return 'E';
-      case 'draft': return 'D';
+      case 'published':
+        return 'P';
+      case 'edited':
+        return 'E';
+      case 'draft':
+        return 'D';
     }
   };
 
   const getStatusLabel = (status: NoteStatus) => {
     switch (status) {
-      case 'published': return t.publish.past;
-      case 'edited': return `${t.publish.past} (Edited)`;
-      case 'draft': return 'Draft';
+      case 'published':
+        return t.publish.past;
+      case 'edited':
+        return `${t.publish.past} (Edited)`;
+      case 'draft':
+        return 'Draft';
     }
   };
 

@@ -1,9 +1,5 @@
 """Tests for WebSocket endpoint."""
 
-import json
-from unittest import mock
-
-import pytest
 from fastapi.testclient import TestClient
 from main import app
 
@@ -24,7 +20,7 @@ class TestWebSocketEndpoint:
     def test_websocket_connect(self):
         """Test that WebSocket connection can be established."""
         client = TestClient(app)
-        with client.websocket_connect("/ws") as websocket:
+        with client.websocket_connect("/ws"):
             publisher = get_event_publisher()
             assert publisher.ws_manager.connection_count == 1
 

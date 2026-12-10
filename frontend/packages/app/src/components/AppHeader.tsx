@@ -143,6 +143,8 @@ export function AppHeader({
   const [menuOpen, setMenuOpen] = useState(false);
 
   const recentEntries = useMemo(() => {
+    // menuOpen is read so recents refresh when the menu opens.
+    void menuOpen;
     const entries =
       contextMode === 'session'
         ? readRecentSessions()
@@ -189,7 +191,9 @@ export function AppHeader({
                 {recentEntries.length > 0 && recentSectionLabel && (
                   <>
                     <DropdownMenu.Separator />
-                    <DropdownMenu.Label>{recentSectionLabel}</DropdownMenu.Label>
+                    <DropdownMenu.Label>
+                      {recentSectionLabel}
+                    </DropdownMenu.Label>
                     {recentEntries.map((entry) => (
                       <DropdownMenu.Item
                         key={entry.id}
