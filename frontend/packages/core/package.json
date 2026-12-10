@@ -13,7 +13,8 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "lint": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write \"**/*.{ts,tsx,json,css,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,json,css,md}\"",
@@ -22,8 +23,12 @@
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
+    "@eslint/js": "^9.36.0",
     "@vitest/coverage-v8": "^2.1.8",
+    "eslint": "^9.36.0",
+    "globals": "^16.4.0",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.45.0",
     "vitest": "^2.1.8"
   },
   "dependencies": {

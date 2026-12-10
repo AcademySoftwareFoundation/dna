@@ -80,13 +80,10 @@ export function useSessionSetInReview(
       }),
     onSuccess: (session) => {
       queryClient.setQueryData(['session', session.id], session);
-      queryClient.setQueryData(
-        ['sessionPlaylists', session.id],
-        {
-          session_id: session.id,
-          playlist_ids: session.playlist_ids ?? [],
-        }
-      );
+      queryClient.setQueryData(['sessionPlaylists', session.id], {
+        session_id: session.id,
+        playlist_ids: session.playlist_ids ?? [],
+      });
     },
   });
 

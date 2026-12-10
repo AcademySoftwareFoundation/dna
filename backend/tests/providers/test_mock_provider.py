@@ -5,7 +5,7 @@ from unittest import mock
 
 import pytest
 
-from dna.models.entity import Note, Project, User, Version
+from dna.models.entity import Note
 from dna.prodtrack_providers.mock_data.seed_db import _download_thumbnail
 from dna.prodtrack_providers.mock_provider import (
     THUMBNAIL_LOCAL,
@@ -467,7 +467,7 @@ def test_get_versions_for_playlist(mock_provider):
     assert versions[0].task is not None
 
 
-def test_get_versions_for_playlist_empty(mock_provider):
+def test_get_versions_for_playlist_unknown_id(mock_provider):
     versions = mock_provider.get_versions_for_playlist(999)
     assert versions == []
 
@@ -480,7 +480,7 @@ def test_get_version_statuses(mock_provider):
     assert "apr" in codes
 
 
-def test_add_entity_raises(mock_provider):
+def test_add_note_entity_raises(mock_provider):
     with pytest.raises(NotImplementedError, match="read-only"):
         mock_provider.add_entity(
             "note",
@@ -490,7 +490,7 @@ def test_add_entity_raises(mock_provider):
         )
 
 
-def test_publish_note_raises(mock_provider):
+def test_publish_note_read_only_raises(mock_provider):
     with pytest.raises(NotImplementedError, match="read-only"):
         mock_provider.publish_note(300, "content", "subject", [], [], [])
 

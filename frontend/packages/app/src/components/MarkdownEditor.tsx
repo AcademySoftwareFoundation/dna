@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, useCallback, type FocusEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+  type FocusEvent,
+} from 'react';
 import { createPortal } from 'react-dom';
 import styled from 'styled-components';
 import { useEditor, EditorContent } from '@tiptap/react';
@@ -64,6 +70,8 @@ turndownService.addRule('mention', {
 
 export const MENTION_REGEX = /@\[([^\]]+)\]\((\w+:[^)]+)\)/g;
 
+// Helper shared with the editor. Fast refresh does not apply to it.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export function markdownToHtml(markdown: string): string {
   if (!markdown) return '';
 
@@ -470,7 +478,10 @@ export function MarkdownEditor({
         return;
       }
       const related = e.relatedTarget;
-      if (related instanceof Element && related.closest('[data-mention-dropdown]')) {
+      if (
+        related instanceof Element &&
+        related.closest('[data-mention-dropdown]')
+      ) {
         return;
       }
       if (related instanceof Node && e.currentTarget.contains(related)) {

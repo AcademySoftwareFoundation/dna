@@ -274,6 +274,8 @@ export function ReviewPdfDocument({
   );
 }
 
+// Export helper lives with the PDF document component.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export async function renderReviewPdf(
   data: ReviewExportData,
   options: ReviewPdfOptions
@@ -286,6 +288,8 @@ export async function renderReviewPdf(
  * JPEG and PNG, and shrinking keeps the PDF light. Failures leave the version
  * on its placeholder rather than failing the export.
  */
+// Export helper lives with the PDF document component.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export async function loadThumbnails(
   rows: ReviewRow[],
   maxWidth = 480

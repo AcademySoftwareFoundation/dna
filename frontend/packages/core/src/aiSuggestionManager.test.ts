@@ -43,7 +43,11 @@ describe('AISuggestionManager', () => {
         mockApiHandler.generateNote as ReturnType<typeof vi.fn>
       ).mockResolvedValue(mockResponse);
 
-      const result = await manager.generateSuggestion('1', '1', 'test@example.com');
+      const result = await manager.generateSuggestion(
+        '1',
+        '1',
+        'test@example.com'
+      );
 
       expect(result).toEqual(mockResponse);
       expect(mockApiHandler.generateNote).toHaveBeenCalledWith({
@@ -189,9 +193,15 @@ describe('AISuggestionManager', () => {
         context: 'Test context',
       });
 
-      await manager.generateSuggestion('1', '1', 'test@example.com', undefined, {
-        requireFresh: true,
-      });
+      await manager.generateSuggestion(
+        '1',
+        '1',
+        'test@example.com',
+        undefined,
+        {
+          requireFresh: true,
+        }
+      );
 
       const state = manager.getGenerationState('1', '1');
       expect(state.error?.message).toBe('The model had no new notes to add');

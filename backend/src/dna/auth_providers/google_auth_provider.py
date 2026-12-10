@@ -112,4 +112,4 @@ class GoogleAuthProvider(AuthProviderBase):
             else:
                 return self._validate_access_token(token)
         except Exception as e:
-            raise ValueError(f"Invalid token: {e}")
+            raise ValueError(f"Invalid token: {e}") from e
