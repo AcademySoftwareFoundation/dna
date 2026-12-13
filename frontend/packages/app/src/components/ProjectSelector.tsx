@@ -11,14 +11,16 @@ import {
   useGetPlaylistsForProject,
 } from '../api';
 import { Logo } from './Logo';
-import {
-  StyledSelectTrigger,
-  StyledSelectContent,
-} from './FormInputs';
+import { StyledSelectTrigger, StyledSelectContent } from './FormInputs';
 import { useAuth, useFeatureFlags } from '../contexts';
-import { useCreateSession, useGetSessionsForProject } from '../hooks/useSessions';
+import {
+  useCreateSession,
+  useGetSessionsForProject,
+} from '../hooks/useSessions';
 import { useNomenclature } from '../nomenclature';
 
+// Shared with the selector. Fast refresh does not apply to this constant.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export const STORAGE_KEYS = {
   USER_EMAIL: 'dna_user_email',
   PROJECT: 'dna_selected_project',
@@ -388,7 +390,9 @@ function SessionSelect({ sessions, value, onValueChange }: SessionSelectProps) {
         />
         <SessionOptionList role="listbox" aria-label={t.session.plural}>
           {visibleSessions.length === 0 ? (
-            <SessionSearchEmpty>No {t.session.lowerPlural} found</SessionSearchEmpty>
+            <SessionSearchEmpty>
+              No {t.session.lowerPlural} found
+            </SessionSearchEmpty>
           ) : (
             visibleSessions.map((session, index) => (
               <SessionOption
@@ -421,7 +425,8 @@ const SessionTabsTrigger = styled(Tabs.Trigger)`
   border: none;
   border-bottom: 2px solid transparent;
   cursor: pointer;
-  transition: color ${({ theme }) => theme.transitions.fast},
+  transition:
+    color ${({ theme }) => theme.transitions.fast},
     border-color ${({ theme }) => theme.transitions.fast};
 
   &:hover {
@@ -563,6 +568,8 @@ function clearStoredProject(): void {
   }
 }
 
+// Clears stored login beside the selector. Fast refresh does not apply to it.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export function clearUserSession(): void {
   clearStoredEmail();
   clearStoredProject();
@@ -572,7 +579,15 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
   const queryClient = useQueryClient();
   const t = useNomenclature();
   const { sessionsEnabled } = useFeatureFlags();
-  const { isAuthenticated, isLoading: isAuthLoading, user, signIn, signInWithEmail, signOut, authProvider } = useAuth();
+  const {
+    isAuthenticated,
+    isLoading: isAuthLoading,
+    user,
+    signIn,
+    signInWithEmail,
+    signOut,
+    authProvider,
+  } = useAuth();
   const [emailInput, setEmailInput] = useState('');
   const [step, setStep] = useState<Step>('loading');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
@@ -633,7 +648,8 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
   );
   const createSession = useCreateSession(selectedProject?.id ?? null);
   const hasSessions = (sessions?.length ?? 0) > 0;
-  const sessionMode = chosenSessionMode ?? (hasSessions ? 'existing' : 'create');
+  const sessionMode =
+    chosenSessionMode ?? (hasSessions ? 'existing' : 'create');
 
   const handleSessionModeChange = (value: string) => {
     if (value === 'create') {
@@ -691,7 +707,9 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
       setStep('playlist');
       return;
     }
-    const existing = sessions?.find((session) => session.id === selectedSessionId);
+    const existing = sessions?.find(
+      (session) => session.id === selectedSessionId
+    );
     if (!existing) return;
     setIsOpeningSession(true);
     try {
@@ -824,19 +842,24 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
             {isProjectsError && (
               <ErrorText>
-                {projectsError?.message || `Failed to load ${t.project.lowerPlural}`}
+                {projectsError?.message ||
+                  `Failed to load ${t.project.lowerPlural}`}
               </ErrorText>
             )}
 
             {projects && projects.length === 0 && (
-              <EmptyText>No {t.project.lowerPlural} found for this email.</EmptyText>
+              <EmptyText>
+                No {t.project.lowerPlural} found for this email.
+              </EmptyText>
             )}
 
             {projects && projects.length > 0 && (
               <Flex direction="column" gap="2">
                 <Label>Select a {t.project.lower}</Label>
                 <Select.Root size="3" onValueChange={handleProjectSelect}>
-                  <StyledSelectTrigger placeholder={`Choose a ${t.project.lower}...`} />
+                  <StyledSelectTrigger
+                    placeholder={`Choose a ${t.project.lower}...`}
+                  />
                   <StyledSelectContent>
                     {projects.map((project) => (
                       <Select.Item
@@ -862,7 +885,8 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
             <SelectionDisplay>
               <SelectionText>
-                {selectedProject?.name || `${t.project.singular} ${selectedProject?.id}`}
+                {selectedProject?.name ||
+                  `${t.project.singular} ${selectedProject?.id}`}
               </SelectionText>
               <ChangeButton onClick={handleChangeProject}>Change</ChangeButton>
             </SelectionDisplay>
@@ -876,7 +900,8 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
             {isSessionsError && (
               <ErrorText>
-                {sessionsError?.message || `Failed to load ${t.session.lowerPlural}`}
+                {sessionsError?.message ||
+                  `Failed to load ${t.session.lowerPlural}`}
               </ErrorText>
             )}
 
@@ -951,7 +976,8 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
             <SelectionDisplay>
               <SelectionText>
-                {selectedProject?.name || `${t.project.singular} ${selectedProject?.id}`}
+                {selectedProject?.name ||
+                  `${t.project.singular} ${selectedProject?.id}`}
               </SelectionText>
               <ChangeButton onClick={handleChangeProject}>Change</ChangeButton>
             </SelectionDisplay>
@@ -961,7 +987,9 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
                 <SelectionText>
                   {selectedSession.name || selectedSession.id}
                 </SelectionText>
-                <ChangeButton onClick={handleChangeSession}>Change</ChangeButton>
+                <ChangeButton onClick={handleChangeSession}>
+                  Change
+                </ChangeButton>
               </SelectionDisplay>
             )}
 
@@ -974,12 +1002,15 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
 
             {isPlaylistsError && (
               <ErrorText>
-                {playlistsError?.message || `Failed to load ${t.playlist.lowerPlural}`}
+                {playlistsError?.message ||
+                  `Failed to load ${t.playlist.lowerPlural}`}
               </ErrorText>
             )}
 
             {playlists && playlists.length === 0 && (
-              <EmptyText>No {t.playlist.lowerPlural} found for this {t.project.lower}.</EmptyText>
+              <EmptyText>
+                No {t.playlist.lowerPlural} found for this {t.project.lower}.
+              </EmptyText>
             )}
 
             {playlists && playlists.length > 0 && (
@@ -991,14 +1022,17 @@ export function ProjectSelector({ onSelectionComplete }: ProjectSelectorProps) {
                     value={selectedPlaylistId}
                     onValueChange={handlePlaylistSelect}
                   >
-                    <StyledSelectTrigger placeholder={`Choose a ${t.playlist.lower}...`} />
+                    <StyledSelectTrigger
+                      placeholder={`Choose a ${t.playlist.lower}...`}
+                    />
                     <StyledSelectContent>
                       {playlists.map((playlist) => (
                         <Select.Item
                           key={playlist.id}
                           value={playlist.id.toString()}
                         >
-                          {playlist.code || `${t.playlist.singular} ${playlist.id}`}
+                          {playlist.code ||
+                            `${t.playlist.singular} ${playlist.id}`}
                         </Select.Item>
                       ))}
                     </StyledSelectContent>

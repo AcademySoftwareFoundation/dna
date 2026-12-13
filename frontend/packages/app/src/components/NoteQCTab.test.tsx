@@ -1,10 +1,18 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  describe,
+  it,
+  expect,
+  vi,
+  beforeEach,
+  afterEach,
+  type MockInstance,
+} from 'vitest';
 import { render, screen } from '../test/render';
 import { NoteQCTab } from './NoteQCTab';
 import { apiHandler } from '../api';
 
 describe('NoteQCTab', () => {
-  let spy: ReturnType<typeof vi.spyOn>;
+  let spy: MockInstance<typeof apiHandler.getQCChecks>;
 
   beforeEach(() => {
     spy = vi.spyOn(apiHandler, 'getQCChecks').mockResolvedValue([

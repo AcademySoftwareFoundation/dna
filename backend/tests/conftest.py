@@ -1,31 +1,37 @@
+import importlib.util
 import os
 import sys
 from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
 
 # Force AUTH_PROVIDER to none for tests (override Docker env so endpoints accept unauthenticated requests)
 os.environ["AUTH_PROVIDER"] = "none"
 # Set CORS origins for tests
 os.environ.setdefault("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
 
+
+def _module_available(name: str) -> bool:
+    # find_spec imports the parent package and raises when that parent is missing.
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 # Mock aio_pika if not present to avoid ImportErrors during collection
-try:
-    import aio_pika
-except ImportError:
+if not _module_available("aio_pika"):
     sys.modules["aio_pika"] = MagicMock()
     sys.modules["aio_pika.abc"] = MagicMock()
 
-try:
-    import websockets
-except ImportError:
+if not _module_available("websockets"):
     mock_ws = MagicMock()
     mock_ws.exceptions = MagicMock()
     sys.modules["websockets"] = mock_ws
-    sys.modules["websockets"] = mock_ws
     sys.modules["websockets.exceptions"] = mock_ws.exceptions
 
-try:
-    import pymongo
-except ImportError:
+if not _module_available("pymongo"):
     mock_pm = MagicMock()
     # Use an instance so it's subscriptable for type hinting (e.g. AsyncMongoClient[Any])
     # AND callable for instantiation
@@ -33,17 +39,13 @@ except ImportError:
     mock_pm.ReturnDocument = MagicMock()
     sys.modules["pymongo"] = mock_pm
 
-try:
-    import bson
-except ImportError:
+if not _module_available("bson"):
     mock_bson = MagicMock()
     mock_bson.ObjectId = lambda: "mock_object_id"
     sys.modules["bson"] = mock_bson
 
 # Mock google-auth library if not present
-try:
-    import google.auth
-except ImportError:
+if not _module_available("google.auth"):
     mock_google = MagicMock()
     mock_google.auth = MagicMock()
     mock_google.auth.transport = MagicMock()
@@ -56,10 +58,6 @@ except ImportError:
     sys.modules["google.auth.transport.requests"] = mock_google.auth.transport.requests
     sys.modules["google.oauth2"] = mock_google.oauth2
     sys.modules["google.oauth2.id_token"] = mock_google.oauth2.id_token
-
-
-import pytest
-from fastapi.testclient import TestClient
 
 
 @pytest.fixture

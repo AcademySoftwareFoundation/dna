@@ -38,20 +38,18 @@ export function useSession(sessionId: string | null) {
 export function useEnsureSessionForPlaylist() {
   const queryClient = useQueryClient();
 
-  return useMutation<
-    Session,
-    Error,
-    { projectId: string; playlistId: string }
-  >({
-    mutationFn: ({ projectId, playlistId }) =>
-      apiHandler.ensureSessionForPlaylist({ projectId, playlistId }),
-    onSuccess: (session) => {
-      queryClient.setQueryData(['session', session.id], session);
-      void queryClient.invalidateQueries({
-        queryKey: ['sessions', session.project_id],
-      });
-    },
-  });
+  return useMutation<Session, Error, { projectId: string; playlistId: string }>(
+    {
+      mutationFn: ({ projectId, playlistId }) =>
+        apiHandler.ensureSessionForPlaylist({ projectId, playlistId }),
+      onSuccess: (session) => {
+        queryClient.setQueryData(['session', session.id], session);
+        void queryClient.invalidateQueries({
+          queryKey: ['sessions', session.project_id],
+        });
+      },
+    }
+  );
 }
 
 export function useSessionPlaylists(sessionId: string | null) {
@@ -62,68 +60,64 @@ export function useSessionPlaylists(sessionId: string | null) {
   });
 }
 
-function cacheSession(queryClient: ReturnType<typeof useQueryClient>, session: Session) {
+function cacheSession(
+  queryClient: ReturnType<typeof useQueryClient>,
+  session: Session
+) {
   queryClient.setQueryData(['session', session.id], session);
-  queryClient.setQueryData<SessionPlaylists>(
-    ['sessionPlaylists', session.id],
-    {
-      session_id: session.id,
-      playlist_ids: session.playlist_ids ?? [],
-    }
-  );
+  queryClient.setQueryData<SessionPlaylists>(['sessionPlaylists', session.id], {
+    session_id: session.id,
+    playlist_ids: session.playlist_ids ?? [],
+  });
 }
 
 export function useAddPlaylistToSession() {
   const queryClient = useQueryClient();
 
-  return useMutation<
-    Session,
-    Error,
-    { sessionId: string; playlistId: string }
-  >({
-    mutationFn: async ({ sessionId, playlistId }) => {
-      const existing = await apiHandler.getSession({ sessionId });
-      const playlistIds = addPlaylistId(existing.playlist_ids, playlistId);
-      if (existing.playlist_ids?.includes(playlistId)) {
-        return existing;
-      }
-      return apiHandler.updateSessionPlaylists({
-        sessionId,
-        playlistIds,
-      });
-    },
-    onSuccess: (session) => {
-      cacheSession(queryClient, session);
-      void queryClient.invalidateQueries({
-        queryKey: ['sessions', session.project_id],
-      });
-    },
-  });
+  return useMutation<Session, Error, { sessionId: string; playlistId: string }>(
+    {
+      mutationFn: async ({ sessionId, playlistId }) => {
+        const existing = await apiHandler.getSession({ sessionId });
+        const playlistIds = addPlaylistId(existing.playlist_ids, playlistId);
+        if (existing.playlist_ids?.includes(playlistId)) {
+          return existing;
+        }
+        return apiHandler.updateSessionPlaylists({
+          sessionId,
+          playlistIds,
+        });
+      },
+      onSuccess: (session) => {
+        cacheSession(queryClient, session);
+        void queryClient.invalidateQueries({
+          queryKey: ['sessions', session.project_id],
+        });
+      },
+    }
+  );
 }
 
 export function useRemovePlaylistFromSession() {
   const queryClient = useQueryClient();
 
-  return useMutation<
-    Session,
-    Error,
-    { sessionId: string; playlistId: string }
-  >({
-    mutationFn: async ({ sessionId, playlistId }) => {
-      const existing = await apiHandler.getSession({ sessionId });
-      if (!existing.playlist_ids?.includes(playlistId)) {
-        return existing;
-      }
-      return apiHandler.updateSessionPlaylists({
-        sessionId,
-        playlistIds: removePlaylistId(existing.playlist_ids, playlistId),
-      });
-    },
-    onSuccess: (session) => {
-      cacheSession(queryClient, session);
-      void queryClient.invalidateQueries({
-        queryKey: ['sessions', session.project_id],
-      });
-    },
-  });
+  return useMutation<Session, Error, { sessionId: string; playlistId: string }>(
+    {
+      mutationFn: async ({ sessionId, playlistId }) => {
+        const existing = await apiHandler.getSession({ sessionId });
+        if (!existing.playlist_ids?.includes(playlistId)) {
+          return existing;
+        }
+        return apiHandler.updateSessionPlaylists({
+          sessionId,
+          playlistIds: removePlaylistId(existing.playlist_ids, playlistId),
+        });
+      },
+      onSuccess: (session) => {
+        cacheSession(queryClient, session);
+        void queryClient.invalidateQueries({
+          queryKey: ['sessions', session.project_id],
+        });
+      },
+    }
+  );
 }

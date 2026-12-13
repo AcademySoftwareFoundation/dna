@@ -77,6 +77,8 @@ export function MentionIndexProvider({
   );
 }
 
+// Hook is exported beside its provider.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export function useMentionIndex(): MentionIndexContextValue | null {
   return useContext(MentionIndexContext);
 }

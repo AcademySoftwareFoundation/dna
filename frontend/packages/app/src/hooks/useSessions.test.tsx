@@ -9,13 +9,12 @@ import {
   useRemovePlaylistFromSession,
 } from './useSessions';
 
-const { getSessionsForProject, getSession, updateSessionPlaylists } = vi.hoisted(
-  () => ({
+const { getSessionsForProject, getSession, updateSessionPlaylists } =
+  vi.hoisted(() => ({
     getSessionsForProject: vi.fn(),
     getSession: vi.fn(),
     updateSessionPlaylists: vi.fn(),
-  })
-);
+  }));
 
 vi.mock('../api', () => ({
   apiHandler: {
@@ -66,7 +65,9 @@ describe('useSessions', () => {
   });
 
   it('links a playlist by updating session playlist_ids', async () => {
-    getSession.mockResolvedValue(session({ id: 'sess-2', playlist_ids: ['44'] }));
+    getSession.mockResolvedValue(
+      session({ id: 'sess-2', playlist_ids: ['44'] })
+    );
     updateSessionPlaylists.mockResolvedValue(
       session({ id: 'sess-2', playlist_ids: ['44', '45'] })
     );

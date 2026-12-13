@@ -5,13 +5,13 @@ from unittest import mock
 
 import pytest
 
-from dna.models.draft_note import DraftNote, DraftNoteUpdate
+from dna.models.draft_note import DraftNoteUpdate
 from dna.models.playlist_metadata import PlaylistMetadataUpdate
 from dna.models.published_transcript import (
     PublishedTranscript,
     PublishedTranscriptUpdate,
 )
-from dna.models.stored_segment import StoredSegment, StoredSegmentCreate
+from dna.models.stored_segment import StoredSegmentCreate
 from dna.storage_providers.mongodb import MongoDBStorageProvider
 from dna.storage_providers.storage_provider_base import (
     StorageProviderBase,

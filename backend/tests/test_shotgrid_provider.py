@@ -4,7 +4,6 @@ import os
 from unittest import mock
 
 import pytest
-from shotgun_api3 import Shotgun
 
 from dna.prodtrack_providers.prodtrack_provider_base import UserNotFoundError
 from dna.prodtrack_providers.shotgrid import ShotgridProvider
@@ -200,7 +199,6 @@ class TestShotgridProviderRefactor:
 
     def test_publish_note_with_author(self, provider, mock_shotgun):
         """Test publish_note uses sudo when author is provided."""
-        mock_sg_instance = mock_shotgun.return_value
         # Reset side effect connection mocking issues
         # provider._sg accesses self._sudo_connection or self.sg.
         # self.sg comes from init.
@@ -228,7 +226,7 @@ class TestShotgridProviderRefactor:
             # Use real sudo logic which creates new Shotgun instance
             # We want to verify that create is called on the NEW instance
 
-            note_id = provider.publish_note(
+            provider.publish_note(
                 version_id="101",
                 content="C",
                 subject="S",

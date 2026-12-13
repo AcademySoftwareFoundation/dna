@@ -10,6 +10,7 @@ const base = {
     md: '8px',
     lg: '12px',
     xl: '16px',
+    full: '9999px',
   },
   shadows: {
     sm: '0 1px 2px rgba(0, 0, 0, 0.4)',

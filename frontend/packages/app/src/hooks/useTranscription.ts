@@ -55,7 +55,9 @@ export function useTranscription({
   const { data: dnaSession } = useSession(sessionId);
 
   const meetingPlatform =
-    session?.platform ?? (dnaSession?.platform as Platform | null | undefined) ?? null;
+    session?.platform ??
+    (dnaSession?.platform as Platform | null | undefined) ??
+    null;
   const meetingId = session?.meeting_id ?? dnaSession?.meeting_id ?? null;
 
   const isActiveStatus = (statusValue: BotStatusEnum): boolean => {
@@ -64,12 +66,17 @@ export function useTranscription({
     );
   };
 
-  const shouldFetchInitialStatus = !!(sessionId && meetingPlatform && meetingId && !session);
+  const shouldFetchInitialStatus = !!(
+    sessionId &&
+    meetingPlatform &&
+    meetingId &&
+    !session
+  );
 
-  const {
-    data: status,
-    isLoading: isLoadingStatus,
-  } = useQuery<BotStatus, Error>({
+  const { data: status, isLoading: isLoadingStatus } = useQuery<
+    BotStatus,
+    Error
+  >({
     queryKey: ['botStatus', sessionId],
     queryFn: () => apiHandler.getBotStatus({ sessionId: sessionId! }),
     enabled: shouldFetchInitialStatus,
@@ -157,17 +164,15 @@ export function useTranscription({
         });
       }
 
-      queryClient.setQueryData<BotStatus>(
-        ['botStatus', sessionId],
-        (old) =>
-          old
-            ? { ...old, status: newStatus, updated_at: new Date().toISOString() }
-            : {
-                platform: payload.platform as Platform,
-                meeting_id: payload.meeting_id,
-                status: newStatus,
-                updated_at: new Date().toISOString(),
-              }
+      queryClient.setQueryData<BotStatus>(['botStatus', sessionId], (old) =>
+        old
+          ? { ...old, status: newStatus, updated_at: new Date().toISOString() }
+          : {
+              platform: payload.platform as Platform,
+              meeting_id: payload.meeting_id,
+              status: newStatus,
+              updated_at: new Date().toISOString(),
+            }
       );
     };
 
@@ -177,7 +182,15 @@ export function useTranscription({
     );
 
     return unsubscribe;
-  }, [eventClient, meetingPlatform, meetingId, sessionId, playlistId, session, queryClient]);
+  }, [
+    eventClient,
+    meetingPlatform,
+    meetingId,
+    sessionId,
+    playlistId,
+    session,
+    queryClient,
+  ]);
 
   const dispatchMutation = useMutation<BotSession, Error, DispatchBotRequest>({
     mutationFn: (request) =>
@@ -247,7 +260,9 @@ export function useTranscription({
 
       const parsed = parseMeetingUrl(meetingUrl);
       if (!parsed) {
-        const invalidUrlError = new Error(describeInvalidMeetingUrl(meetingUrl));
+        const invalidUrlError = new Error(
+          describeInvalidMeetingUrl(meetingUrl)
+        );
         setError(invalidUrlError);
         throw invalidUrlError;
       }

@@ -8,11 +8,7 @@ import {
   preferredPlaylistVersion,
   sessionInReviewForPlaylist,
 } from '@dna/core';
-import {
-  Layout,
-  ContentArea,
-  ProjectSelector,
-} from './components';
+import { Layout, ContentArea, ProjectSelector } from './components';
 import { SessionTabs } from './components/SessionTabs';
 import { useAuth, useFeatureFlags, useToast } from './contexts';
 import { apiHandler, useGetVersionsForPlaylist } from './api';
@@ -314,7 +310,11 @@ function App() {
 
   const sessionMode = sessionsEnabled && !!selectedSession;
   const playlistMode = !sessionsEnabled;
-  const contextMode = sessionMode ? 'session' : playlistMode ? 'playlist' : null;
+  const contextMode = sessionMode
+    ? 'session'
+    : playlistMode
+      ? 'playlist'
+      : null;
   const contextName = sessionMode
     ? selectedSession?.name?.trim() || selectedSession?.id || null
     : playlistMode

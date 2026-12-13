@@ -448,14 +448,19 @@ export function VersionHeader({
     syncProdtrackTitle ??
     `Open current ${t.version.lower} in ${t.productionTracking.lower} (browser tab)`;
   const { inReviewEnabled } = useFeatureFlags();
-  const { statuses, isLoading: isLoadingStatuses } = useVersionStatuses({ projectId });
+  const { statuses, isLoading: isLoadingStatuses } = useVersionStatuses({
+    projectId,
+  });
   const displayTitle = shotCode && versionNumber ? `${shotCode} - ` : '';
-  const displayCode = versionNumber || shotCode || `Untitled ${t.version.singular}`;
+  const displayCode =
+    versionNumber || shotCode || `Untitled ${t.version.singular}`;
 
   return (
     <HeaderWrapper>
       <TopBar>
-        <Tooltip content={`Previous ${t.version.singular} (${getLabel('previousVersion')})`}>
+        <Tooltip
+          content={`Previous ${t.version.singular} (${getLabel('previousVersion')})`}
+        >
           <BackButton onClick={onBack} disabled={!canGoBack}>
             <ChevronLeft size={16} />
             Previous {t.version.singular}
@@ -468,18 +473,20 @@ export function VersionHeader({
               In Review
             </InReviewButton>
           )}
-          {prodtrackDetailUrl && prodtrackTabUsesExtension && onSyncProdtrackTab && (
-            <Tooltip content={syncTitle}>
-              <SyncProdtrackButton
-                type="button"
-                onClick={() => void onSyncProdtrackTab()}
-                disabled={syncProdtrackDisabled}
-              >
-                <ExternalLink size={14} />
-                {t.productionTracking.short} tab
-              </SyncProdtrackButton>
-            </Tooltip>
-          )}
+          {prodtrackDetailUrl &&
+            prodtrackTabUsesExtension &&
+            onSyncProdtrackTab && (
+              <Tooltip content={syncTitle}>
+                <SyncProdtrackButton
+                  type="button"
+                  onClick={() => void onSyncProdtrackTab()}
+                  disabled={syncProdtrackDisabled}
+                >
+                  <ExternalLink size={14} />
+                  {t.productionTracking.short} tab
+                </SyncProdtrackButton>
+              </Tooltip>
+            )}
           {prodtrackDetailUrl && !prodtrackTabUsesExtension && (
             <Tooltip content={syncTitle}>
               <SyncProdtrackLink
@@ -492,13 +499,18 @@ export function VersionHeader({
               </SyncProdtrackLink>
             </Tooltip>
           )}
-          <Tooltip content={`Next ${t.version.singular} (${getLabel('nextVersion')})`}>
+          <Tooltip
+            content={`Next ${t.version.singular} (${getLabel('nextVersion')})`}
+          >
             <NextVersionButton onClick={onNext} disabled={!canGoNext}>
               Next {t.version.singular}
               <ChevronRight size={16} />
             </NextVersionButton>
           </Tooltip>
-          <RefreshButton onClick={onRefresh} title={`Refresh ${t.version.lower} info`}>
+          <RefreshButton
+            onClick={onRefresh}
+            title={`Refresh ${t.version.lower} info`}
+          >
             <RotateCw size={16} />
           </RefreshButton>
         </TopBarActions>
@@ -526,7 +538,11 @@ export function VersionHeader({
               >
                 {isCurrentVersionInReview ? (
                   <>
-                    {isInReviewPinned ? <PinOff size={14} /> : <Pin size={14} />}
+                    {isInReviewPinned ? (
+                      <PinOff size={14} />
+                    ) : (
+                      <Pin size={14} />
+                    )}
                     {isInReviewPinned ? 'Unpin' : 'Pin in Review'}
                   </>
                 ) : (

@@ -85,7 +85,9 @@ describe('ProjectSelector sessions', () => {
     );
     expect(screen.getByRole('tab', { name: 'Create New' })).toBeInTheDocument();
     expect(screen.getByRole('combobox')).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('Session name')).not.toBeInTheDocument();
+    expect(
+      screen.queryByPlaceholderText('Session name')
+    ).not.toBeInTheDocument();
     expect(screen.queryByText('Select a playlist')).not.toBeInTheDocument();
   });
 
@@ -93,11 +95,20 @@ describe('ProjectSelector sessions', () => {
     const user = userEvent.setup();
     render(<ProjectSelector onSelectionComplete={vi.fn()} />);
 
-    await user.click(screen.getByRole('combobox', { name: 'Choose a session...' }));
-    await user.type(screen.getByRole('textbox', { name: 'Search sessions' }), 'after');
+    await user.click(
+      screen.getByRole('combobox', { name: 'Choose a session...' })
+    );
+    await user.type(
+      screen.getByRole('textbox', { name: 'Search sessions' }),
+      'after'
+    );
 
-    expect(screen.getByRole('option', { name: 'Afternoon review' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Morning dailies' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('option', { name: 'Afternoon review' })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('option', { name: 'Morning dailies' })
+    ).not.toBeInTheDocument();
   });
 
   it('shows the session name field on the Create New tab', async () => {
@@ -120,7 +131,9 @@ describe('ProjectSelector sessions', () => {
     const setQueryData = vi.spyOn(QueryClient.prototype, 'setQueryData');
     render(<ProjectSelector onSelectionComplete={onSelectionComplete} />);
 
-    await user.click(screen.getByRole('combobox', { name: 'Choose a session...' }));
+    await user.click(
+      screen.getByRole('combobox', { name: 'Choose a session...' })
+    );
     await user.click(screen.getByRole('option', { name: 'Morning dailies' }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => {
@@ -148,7 +161,9 @@ describe('ProjectSelector sessions', () => {
     const onSelectionComplete = vi.fn();
     render(<ProjectSelector onSelectionComplete={onSelectionComplete} />);
 
-    await user.click(screen.getByRole('combobox', { name: 'Choose a session...' }));
+    await user.click(
+      screen.getByRole('combobox', { name: 'Choose a session...' })
+    );
     await user.click(screen.getByRole('option', { name: 'Morning dailies' }));
     await user.click(screen.getByRole('button', { name: 'Continue' }));
 

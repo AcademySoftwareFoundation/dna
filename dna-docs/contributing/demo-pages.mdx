@@ -1,0 +1,92 @@
+---
+sidebar_position: 4
+title: Demo Pages
+---
+
+The site has two pages that each play a DNA workflow by themselves, with no
+navbar or footer around them. Use them to show someone what DNA does: send
+the link, put it on screen in a meeting, or record it for a slide deck or a
+post.
+
+The site's own navigation does not link to them, and search engines are told
+not to index them, so people reach them through a link you give them.
+
+| Page | What it plays |
+|---|---|
+| [`/demo/note-flow`](/demo/note-flow) | A transcript streams in while a reviewer types notes. They open the AI Assistant, which suggests what they missed, insert it, and tidy the result. |
+| [`/demo/note-qc`](/demo/note-qc) | Publish opens the Publish Notes dialog. Note QC flags two shots named in plain text, Fix turns them into links, and the note is published. |
+
+The notes box, the AI card, the Note QC pill and the Apply QC suggestion
+dialog are the app's real components. The transcript, the AI's answer and the
+check's result are canned, so every playback is identical.
+
+## Options
+
+Add these to the URL. Join more than one with `&`.
+
+| Parameter | Effect |
+|---|---|
+| `theme=light` or `theme=dark` | Plays in that colour mode. Your own saved choice for the rest of the site is left alone. |
+| `speed=1.5` | Plays that many times faster. Any number works; the default is `1`. |
+| `loop=0` | Plays once and stops on the last frame. Without it the demo fades out and starts again. |
+
+For example: `/demo/note-flow?theme=light&speed=1.5&loop=0`.
+
+## Sending a link
+
+A plain link is usually all you need. The demo starts as soon as the page
+opens, repeats until the tab is closed, and follows the viewer's own light or
+dark setting. Nothing needs installing or signing in to. The demos are laid
+out for a laptop-sized window.
+
+Add `theme=` only when the look matters, for example to match a deck when
+you present from the page itself.
+
+## Recording one
+
+1. Open the page with `loop=0` and the theme you want.
+2. Zoom the browser to 125–150%. The demo is 760 pixels wide, and the extra
+   size keeps its text readable on a projector.
+3. Record just the demo's area (on a Mac, <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>5</kbd>,
+   then Record Selected Portion), and reload the page to start it from the top.
+
+At normal speed the note flow runs for about a minute. `speed=1.25` or `1.5`
+shortens it without looking rushed.
+
+## Putting it in a slide deck
+
+Google Slides cannot embed a live page, so use the recording.
+
+- **Video** is the better fit: upload the MP4 to Google Drive, then
+  Insert → Video → Google Drive. Under Format options → Video playback,
+  choose "Play (automatically)". Share the Drive file with whoever will
+  present, or it will not play for them.
+- **GIF** only for a short moment that should repeat, such as the Insert
+  click. A GIF of a whole demo is either very large or grainy.
+
+## Changing or adding a demo
+
+| File | Holds |
+|---|---|
+| `src/pages/demo/*.tsx` | One small page per demo. |
+| `src/components/LiveNoteFlowDemo/RecordingPage.tsx` | The bare page and its URL options. |
+| `src/components/LiveNoteFlowDemo/autoplay.tsx` | What the demos share: the timeline, the typing, and the pointer. |
+| `src/components/LiveNoteFlowDemo/NoteFlowDemo.tsx` | The note flow. |
+| `src/components/LiveNoteQcFlowDemo/NoteQcFlowDemo.tsx` | The Note QC flow. |
+
+The words on screen are constants at the top of each demo: the typed notes
+and their typo, the AI's suggestion, the edits made after Insert
+(`REFINEMENTS`), and the note and shots the QC check looks at. Changing the
+script is usually a matter of editing those.
+
+Each demo is one `play()` function that reads top to bottom: wait, type,
+click, wait. To add a demo, copy the Note QC one, write its `play()`, and add
+a page for it under `src/pages/demo/`.
+
+:::note
+The demos import the app's components through the `@dna-app` alias, and
+`plugins/dna-app-embed.ts` swaps the app modules they depend on for fakes.
+A component that has not been embedded before may need a fake added there,
+and a type declaration in `src/components/LiveLoginDemo/dna-app.d.ts`.
+Restart the dev server after changing the plugin.
+:::

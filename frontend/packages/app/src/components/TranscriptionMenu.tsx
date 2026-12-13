@@ -1,4 +1,11 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import {
+  useState,
+  useCallback,
+  useEffect,
+  useRef,
+  type ComponentPropsWithoutRef,
+  type ComponentType,
+} from 'react';
 import styled, { keyframes, useTheme } from 'styled-components';
 import {
   Phone,
@@ -12,6 +19,12 @@ import {
   Play,
 } from 'lucide-react';
 import { Button, TextField, Popover, Text } from '@radix-ui/themes';
+
+// @radix-ui/themes omits asChild from Popover.Trigger's types even though
+// the underlying Radix primitive supports it.
+const PopoverTrigger = Popover.Trigger as ComponentType<
+  ComponentPropsWithoutRef<typeof Popover.Trigger> & { asChild?: boolean }
+>;
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BotStatusEnum,
@@ -839,9 +852,9 @@ export function TranscriptionMenu({
 
   return (
     <Popover.Root open={isOpen} onOpenChange={handleOpenChange}>
-      <Popover.Trigger asChild>
+      <PopoverTrigger asChild>
         <div style={{ display: 'inline-block' }}>{renderTrigger()}</div>
-      </Popover.Trigger>
+      </PopoverTrigger>
       <Popover.Content side="top" align="start" sideOffset={8}>
         <MenuContainer>
           <Text size="2" weight="medium">

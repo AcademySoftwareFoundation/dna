@@ -197,13 +197,33 @@ If you want to set up the formatting environment manually (or if you need to rec
 make venv-lint
 ```
 
-This creates a virtual environment at `.venv-lint` and installs Black and isort.
+This creates a virtual environment at `.venv-lint` and installs Black, isort, and Ruff.
 
 ### Style Guidelines
 
 - **Black**: Code is automatically formatted according to Black's style guide
 - **isort**: Imports are automatically sorted and organized
 - **pytest/pytest-cov**: Used for testing
+
+## Static analysis
+
+[Ruff](https://docs.astral.sh/ruff/) checks `src/` and `tests/` for pyflakes, pycodestyle, and flake8-bugbear findings. CI runs this on pull requests and on pushes to `main` and `develop` (`.github/workflows/backend-ruff.yml`). Black still owns line length, and isort still owns import order.
+
+From the `backend/` directory:
+
+```bash
+make lint-python   # report findings; exits non-zero when any remain
+make fix-python    # apply Ruff's safe automatic fixes
+```
+
+`make fix-python` rewrites files in place. It does not fix every finding. After it runs, format and check again:
+
+```bash
+make format-python
+make lint-python
+```
+
+`make lint-python` must exit 0 before a change is ready. Fix anything it still reports by hand. Do not silence a finding with `# noqa` unless it is a false positive, and then include a short reason.
 
 ## Testing
 

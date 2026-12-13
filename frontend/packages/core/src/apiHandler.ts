@@ -72,8 +72,6 @@ import {
   UpdateSessionPlaylistsParams,
   UpdateSessionTranscriptionParams,
   NoteQCCheck,
-  NoteQCCheckCreate,
-  NoteQCCheckUpdate,
   NoteQCResult,
   RunQCChecksResponseBody,
   GetQCChecksParams,

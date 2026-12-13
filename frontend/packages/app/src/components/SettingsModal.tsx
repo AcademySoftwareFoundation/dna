@@ -442,14 +442,22 @@ function GeneralTab({
   isPending,
   onSyncProdtrackTabOnVersionChange,
   onProdtrackPageTypeChange,
-  onSettingsReset
+  onSettingsReset,
 }: GeneralTabProps) {
   const t = useNomenclature();
   const { mode, setMode, accent, setAccent } = useThemeMode();
-  const { inReviewEnabled, setInReviewEnabled, inReviewLocked, inReviewLockReason } =
-    useFeatureFlags();
-  const { sessionsEnabled, setSessionsEnabled, sessionsLocked, sessionsLockReason } =
-    useFeatureFlags();
+  const {
+    inReviewEnabled,
+    setInReviewEnabled,
+    inReviewLocked,
+    inReviewLockReason,
+  } = useFeatureFlags();
+  const {
+    sessionsEnabled,
+    setSessionsEnabled,
+    sessionsLocked,
+    sessionsLockReason,
+  } = useFeatureFlags();
 
   if (isLoading) {
     return (
@@ -504,7 +512,10 @@ function GeneralTab({
         <AppearanceRow>
           <KeybindingLabel>
             <KeybindingName>Enable In Review</KeybindingName>
-            <KeybindingDesc>Show In Review / Set In Review controls and the {t.version.lower} indicator</KeybindingDesc>
+            <KeybindingDesc>
+              Show In Review / Set In Review controls and the {t.version.lower}{' '}
+              indicator
+            </KeybindingDesc>
           </KeybindingLabel>
           <LockableSwitch
             checked={inReviewEnabled}
@@ -527,7 +538,8 @@ function GeneralTab({
           <KeybindingLabel>
             <KeybindingName>Enable {t.session.plural}</KeybindingName>
             <KeybindingDesc>
-              Group {t.playlist.lowerPlural} in a {t.session.lower} and show them as tabs
+              Group {t.playlist.lowerPlural} in a {t.session.lower} and show
+              them as tabs
             </KeybindingDesc>
           </KeybindingLabel>
           <LockableSwitch
@@ -556,7 +568,8 @@ function GeneralTab({
           />
           <CheckboxContent>
             <CheckboxLabel>
-              Sync {t.productionTracking.short} tab when {t.version.lower} changes
+              Sync {t.productionTracking.short} tab when {t.version.lower}{' '}
+              changes
             </CheckboxLabel>
             <CheckboxDescription>
               When enabled (default), the extension updates your{' '}
@@ -572,12 +585,15 @@ function GeneralTab({
         <CheckboxContent style={{ paddingTop: '8px' }}>
           <CheckboxLabel>Page to sync</CheckboxLabel>
           <CheckboxDescription>
-            Which {t.productionTracking.lower} page opens when a {t.version.lower} is selected.
+            Which {t.productionTracking.lower} page opens when a{' '}
+            {t.version.lower} is selected.
           </CheckboxDescription>
         </CheckboxContent>
         <RadioGroupRoot
           value={prodtrackPageType}
-          onValueChange={(v) => onProdtrackPageTypeChange(v as 'version' | 'entity')}
+          onValueChange={(v) =>
+            onProdtrackPageTypeChange(v as 'version' | 'entity')
+          }
         >
           <RadioItem>
             <RadioIndicator value="version" id="pt-version">
@@ -585,7 +601,9 @@ function GeneralTab({
             </RadioIndicator>
             <CheckboxContent>
               <CheckboxLabel>{t.version.singular} Detail</CheckboxLabel>
-              <CheckboxDescription>Open the {t.version.lower}&apos;s detail page</CheckboxDescription>
+              <CheckboxDescription>
+                Open the {t.version.lower}&apos;s detail page
+              </CheckboxDescription>
             </CheckboxContent>
           </RadioItem>
           <RadioItem>
@@ -596,7 +614,9 @@ function GeneralTab({
               <CheckboxLabel>
                 {t.shot.singular} / {t.asset.singular} Detail
               </CheckboxLabel>
-              <CheckboxDescription>Open the linked {t.shot.lower} or {t.asset.lower} detail page</CheckboxDescription>
+              <CheckboxDescription>
+                Open the linked {t.shot.lower} or {t.asset.lower} detail page
+              </CheckboxDescription>
             </CheckboxContent>
           </RadioItem>
         </RadioGroupRoot>
@@ -605,7 +625,8 @@ function GeneralTab({
       <Section>
         <SectionTitle>Reset Settings</SectionTitle>
         <SectionDescription>
-            Resets user settings. Glossaries, keybindings, and QC checks are not affected.
+          Resets user settings. Glossaries, keybindings, and QC checks are not
+          affected.
         </SectionDescription>
         <Flex justify="center">
           <AlertDialog.Root>
@@ -617,10 +638,12 @@ function GeneralTab({
             <AlertDialog.Content maxWidth="400px">
               <AlertDialog.Title>Reset settings?</AlertDialog.Title>
               <AlertDialog.Description size="2">
-                This will reset all settings to their default values. Keybindings, glossaries and QC checks are not affected.
+                This will reset all settings to their default values.
+                Keybindings, glossaries and QC checks are not affected.
                 <br />
                 <br />
-                To reset keybindings, use the button at the bottom of the keybindings settings window.
+                To reset keybindings, use the button at the bottom of the
+                keybindings settings window.
               </AlertDialog.Description>
               <Flex gap="3" mt="4" justify="end">
                 <AlertDialog.Cancel>
@@ -661,8 +684,8 @@ function KeybindingsTab({
     <ModalContent>
       <Section>
         <SectionDescription>
-          Click a shortcut to record a new key combination. Press Escape
-          to cancel.
+          Click a shortcut to record a new key combination. Press Escape to
+          cancel.
         </SectionDescription>
         {actions.map((action) => (
           <KeybindingRow key={action.id}>
@@ -730,8 +753,12 @@ function TranscriptionTab({
   onLanguageChange,
   onMeetingModeChange,
 }: TranscriptionTabProps) {
-  const { transcriptionEnabled, setTranscriptionEnabled, transcriptionLocked, transcriptionLockReason } =
-    useFeatureFlags();
+  const {
+    transcriptionEnabled,
+    setTranscriptionEnabled,
+    transcriptionLocked,
+    transcriptionLockReason,
+  } = useFeatureFlags();
 
   // The offered languages come from the transcription provider via DNA, so a
   // deployment whose provider reports its own model's support (or a different
@@ -824,9 +851,13 @@ function TranscriptionTab({
           </KeybindingDesc>
         </KeybindingLabel>
         <Select.Root
-          value={language === AUTO_DETECT_LANGUAGE ? AUTO_DETECT_OPTION : language}
+          value={
+            language === AUTO_DETECT_LANGUAGE ? AUTO_DETECT_OPTION : language
+          }
           onValueChange={(v) =>
-            onLanguageChange(v === AUTO_DETECT_OPTION ? AUTO_DETECT_LANGUAGE : v)
+            onLanguageChange(
+              v === AUTO_DETECT_OPTION ? AUTO_DETECT_LANGUAGE : v
+            )
           }
           disabled={isPending || isLoadingLanguages || !transcriptionEnabled}
         >
@@ -1041,8 +1072,8 @@ function AITab({
             content={
               <>
                 Customize the prompt used when generating {t.note.lowerPlural}{' '}
-                from transcript and {t.version.lower} information. You can include
-                the following tags in the prompt:
+                from transcript and {t.version.lower} information. You can
+                include the following tags in the prompt:
                 <br />
                 <br />
                 {'{{ transcript }}'} - What was said on this {t.version.lower}
@@ -1087,9 +1118,9 @@ function AITab({
               Regenerate {t.note.lowerPlural} on {t.version.lower} change
             </CheckboxLabel>
             <CheckboxDescription>
-              When you switch to a {t.version.lower} that has no AI {t.note.lower} yet, generate one
-              automatically. {t.version.plural} that already have a {t.note.lower} are left as they
-              are.
+              When you switch to a {t.version.lower} that has no AI{' '}
+              {t.note.lower} yet, generate one automatically. {t.version.plural}{' '}
+              that already have a {t.note.lower} are left as they are.
             </CheckboxDescription>
           </CheckboxContent>
         </CheckboxRow>
@@ -1101,13 +1132,10 @@ function AITab({
             disabled={isPending}
           />
           <CheckboxContent>
-            <CheckboxLabel>
-              Regenerate on transcript update
-            </CheckboxLabel>
+            <CheckboxLabel>Regenerate on transcript update</CheckboxLabel>
             <CheckboxDescription>
               Automatically regenerate the AI {t.note.lower} when a new
-              transcript segment comes in or an existing segment is
-              updated.
+              transcript segment comes in or an existing segment is updated.
             </CheckboxDescription>
           </CheckboxContent>
         </CheckboxRow>
@@ -1131,7 +1159,8 @@ function AITab({
           </Tooltip>
         </SectionTitle>
         <SectionDescription>
-          Terms supplied to the AI as context when generating {t.note.lowerPlural}.
+          Terms supplied to the AI as context when generating{' '}
+          {t.note.lowerPlural}.
         </SectionDescription>
         <GlossaryRow>
           <GlossaryRowText>
@@ -1141,11 +1170,7 @@ function AITab({
               in the open-source repo — open a PR to contribute.
             </CheckboxDescription>
           </GlossaryRowText>
-          <Button
-            asChild
-            variant="soft"
-            size="2"
-          >
+          <Button asChild variant="soft" size="2">
             <a
               href={GLOBAL_GLOSSARY_GITHUB_URL}
               target="_blank"
@@ -1176,8 +1201,7 @@ function formatKeysForDisplay(keys: string): string {
       if (p === 'meta')
         return navigator.platform.includes('Mac') ? '⌘' : 'Ctrl';
       if (p === 'shift') return '⇧';
-      if (p === 'alt')
-        return navigator.platform.includes('Mac') ? '⌥' : 'Alt';
+      if (p === 'alt') return navigator.platform.includes('Mac') ? '⌥' : 'Alt';
       if (p === 'ctrl') return 'Ctrl';
       if (p === 'down' || p === 'arrowdown') return '↓';
       if (p === 'up' || p === 'arrowup') return '↑';
@@ -1273,7 +1297,9 @@ export function SettingsModal({
   const [syncProdtrackTabOnVersionChange, setSyncProdtrackTabOnVersionChange] =
     useState(true);
   const [preferredModel, setPreferredModel] = useState('');
-  const [prodtrackPageType, setProdtrackPageType] = useState<'version' | 'entity'>('version');
+  const [prodtrackPageType, setProdtrackPageType] = useState<
+    'version' | 'entity'
+  >('version');
   const [transcriptionLanguage, setTranscriptionLanguage] = useState(
     DEFAULT_TRANSCRIPTION_LANGUAGE
   );
@@ -1394,22 +1420,22 @@ export function SettingsModal({
   }, []);
 
   const handleSettingsReset = useCallback(() => {
-      setNotePrompt(settings?.default_note_prompt ?? '');
-      setPreferredModel('');
-      setRegenerateOnVersionChange(false);
-      setRegenerateOnTranscriptUpdate(false);
-      setSyncProdtrackTabOnVersionChange(true);
-      setProdtrackPageType('version');
-      setTranscriptionLanguage(DEFAULT_TRANSCRIPTION_LANGUAGE);
-      setMeetingMode('');
-      // Appearance and feature toggles live in localStorage, not user settings,
-      // so they apply immediately. Setters no-op for env-locked flags.
-      setMode('dark');
-      setAccent('blue');
-      setInReviewEnabled(true);
-      setTranscriptionEnabled(true);
-      setAiEnabled(true);
-      setIsDirty(true);
+    setNotePrompt(settings?.default_note_prompt ?? '');
+    setPreferredModel('');
+    setRegenerateOnVersionChange(false);
+    setRegenerateOnTranscriptUpdate(false);
+    setSyncProdtrackTabOnVersionChange(true);
+    setProdtrackPageType('version');
+    setTranscriptionLanguage(DEFAULT_TRANSCRIPTION_LANGUAGE);
+    setMeetingMode('');
+    // Appearance and feature toggles live in localStorage, not user settings,
+    // so they apply immediately. Setters no-op for env-locked flags.
+    setMode('dark');
+    setAccent('blue');
+    setInReviewEnabled(true);
+    setTranscriptionEnabled(true);
+    setAiEnabled(true);
+    setIsDirty(true);
   }, [
     settings,
     setMode,
@@ -1469,26 +1495,52 @@ export function SettingsModal({
   return (
     <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       {trigger && <Dialog.Trigger>{trigger}</Dialog.Trigger>}
-      <Dialog.Content maxWidth="600px" style={{ maxHeight: '70vh', display: 'flex', flexDirection: 'column' }}>
+      <Dialog.Content
+        maxWidth="600px"
+        style={{ maxHeight: '70vh', display: 'flex', flexDirection: 'column' }}
+      >
         <Dialog.Title>Settings</Dialog.Title>
         <Dialog.Description size="2" color="gray" mb="4">
           Configure your preferences for {t.note.lower} generation, AI
           assistance, and keyboard shortcuts.
         </Dialog.Description>
 
-        <Tabs.Root defaultValue="general" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
+        <Tabs.Root
+          defaultValue="general"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: 0,
+            flex: 1,
+          }}
+        >
           <StyledTabsList>
             <StyledTabsTrigger value="general">General</StyledTabsTrigger>
-            <StyledTabsTrigger value="keybindings">Keybindings</StyledTabsTrigger>
-            <StyledTabsTrigger value="transcription">Transcription</StyledTabsTrigger>
+            <StyledTabsTrigger value="keybindings">
+              Keybindings
+            </StyledTabsTrigger>
+            <StyledTabsTrigger value="transcription">
+              Transcription
+            </StyledTabsTrigger>
             <StyledTabsTrigger value="ai">AI</StyledTabsTrigger>
           </StyledTabsList>
 
-          <Tabs.Content value="general" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+          <Tabs.Content
+            value="general"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              flex: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+            }}
+          >
             <TabsContentWrapper>
               <GeneralTab
                 isLoading={isLoading}
-                syncProdtrackTabOnVersionChange={syncProdtrackTabOnVersionChange}
+                syncProdtrackTabOnVersionChange={
+                  syncProdtrackTabOnVersionChange
+                }
                 prodtrackPageType={prodtrackPageType}
                 isPending={mutation.isPending}
                 onSyncProdtrackTabOnVersionChange={
@@ -1500,7 +1552,16 @@ export function SettingsModal({
             </TabsContentWrapper>
           </Tabs.Content>
 
-          <Tabs.Content value="keybindings" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+          <Tabs.Content
+            value="keybindings"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              flex: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+            }}
+          >
             <TabsContentWrapper>
               <KeybindingsTab
                 actions={actions}
@@ -1511,7 +1572,16 @@ export function SettingsModal({
             </TabsContentWrapper>
           </Tabs.Content>
 
-          <Tabs.Content value="transcription" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+          <Tabs.Content
+            value="transcription"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              flex: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+            }}
+          >
             <TabsContentWrapper>
               <TranscriptionTab
                 isLoading={isLoading}
@@ -1524,7 +1594,16 @@ export function SettingsModal({
             </TabsContentWrapper>
           </Tabs.Content>
 
-          <Tabs.Content value="ai" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+          <Tabs.Content
+            value="ai"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              flex: 1,
+              minHeight: 0,
+              overflow: 'hidden',
+            }}
+          >
             <TabsContentWrapper>
               <AITab
                 isLoading={isLoading}
@@ -1539,7 +1618,9 @@ export function SettingsModal({
                 onNotePromptChange={handleNotePromptChange}
                 onPreferredModelChange={handlePreferredModelChange}
                 onRegenerateOnVersionChange={handleRegenerateOnVersionChange}
-                onRegenerateOnTranscriptUpdate={handleRegenerateOnTranscriptUpdate}
+                onRegenerateOnTranscriptUpdate={
+                  handleRegenerateOnTranscriptUpdate
+                }
               />
             </TabsContentWrapper>
           </Tabs.Content>

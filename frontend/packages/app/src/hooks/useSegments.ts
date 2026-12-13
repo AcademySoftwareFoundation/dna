@@ -143,8 +143,8 @@ export function useSegments({
       const message: TranscriptMessage = {
         type: 'transcript',
         speaker: payload.speaker,
-        confirmed: (payload.confirmed ?? []) as StoredSegment[],
-        pending: (payload.pending ?? []) as StoredSegment[],
+        confirmed: (payload.confirmed ?? []) as unknown as StoredSegment[],
+        pending: (payload.pending ?? []) as unknown as StoredSegment[],
         ts: payload.ts,
       };
       const next = managerRef.current!.handleMessage(message);

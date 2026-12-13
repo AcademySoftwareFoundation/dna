@@ -99,7 +99,11 @@ export function ContentArea({
     // Don't seed the draft's links with the scratch pseudo-version — the note
     // links to the playlist, which the backend adds on publish.
     if (!version || version.id === SCRATCH_VERSION_ID) return undefined;
-    return { type: 'Version', id: version.id, name: version.name || `Version ${version.id}` };
+    return {
+      type: 'Version',
+      id: version.id,
+      name: version.name || `Version ${version.id}`,
+    };
   }, [version]);
 
   const { data: currentUser } = useGetUserByEmail(
@@ -116,19 +120,24 @@ export function ContentArea({
     return { type: 'User', id: version.user.id, name: version.user.name || '' };
   }, [isScratch, currentUser, version?.user]);
 
-  const { draftNote, updateDraftNote, saveAttachmentIds, saveVersionStatus } = useDraftNote({
-    playlistId,
-    versionId: version?.id,
-    userEmail,
-    currentVersion: currentVersionAsSearchResult,
-    submitter: versionSubmitter,
-  });
+  const { draftNote, updateDraftNote, saveAttachmentIds, saveVersionStatus } =
+    useDraftNote({
+      playlistId,
+      versionId: version?.id,
+      userEmail,
+      currentVersion: currentVersionAsSearchResult,
+      submitter: versionSubmitter,
+    });
 
-  const selectedVersionStatus = draftNote?.versionStatus || (version?.status ?? '');
+  const selectedVersionStatus =
+    draftNote?.versionStatus || (version?.status ?? '');
 
-  const handleVersionStatusChange = useCallback((code: string) => {
-    void saveVersionStatus(code);
-  }, [saveVersionStatus]);
+  const handleVersionStatusChange = useCallback(
+    (code: string) => {
+      void saveVersionStatus(code);
+    },
+    [saveVersionStatus]
+  );
 
   const handleRefreshClick = useCallback(() => {
     // Clear the draft's status override so the display falls back to the
@@ -206,7 +215,6 @@ export function ContentArea({
       enabled: !!userEmail,
     });
 
-
   const shouldAutoSyncProdtrackTab =
     userSettingsQuerySuccess &&
     (userSettings === null ||
@@ -280,52 +288,52 @@ export function ContentArea({
   return (
     <>
       <ContentWrapper>
-      <VersionHeader
-        shotCode={entityName}
-        versionNumber={versionNumber}
-        submittedBy={version.user?.name}
-        dateSubmitted={formatDate(version.created_at as string)}
-        versionStatus={selectedVersionStatus}
-        projectId={version.project?.id}
-        version={version}
-        playlistId={playlistId}
-        thumbnailUrl={version.thumbnail}
-        links={links}
-        onBack={handleBack}
-        onNext={handleNext}
-        onInReview={handleInReview}
-        onSetInReview={handleSetInReview}
-        onVersionStatusChange={handleVersionStatusChange}
-        prodtrackDetailUrl={activeProdtrackUrl}
-        prodtrackTabUsesExtension={extensionAvailable}
-        onSyncProdtrackTab={
-          extensionAvailable ? handleSyncProdtrackTab : undefined
-        }
-        syncProdtrackDisabled={syncProdtrackDisabled}
-        syncProdtrackTitle={syncProdtrackTitle}
-        canGoBack={canGoBack}
-        canGoNext={canGoNext}
-        hasInReview={hasInReview}
-        isCurrentVersionInReview={isCurrentVersionInReview}
-        isInReviewPinned={isInReviewPinned}
-        isSettingInReview={isSettingInReview}
-        onRefresh={handleRefreshClick}
-      />
-      <NoteEditor
-        ref={noteEditorRef}
-        projectId={version.project?.id}
-        currentVersion={version}
-        draftNote={draftNote}
-        updateDraftNote={updateDraftNote}
-        saveAttachmentIds={saveAttachmentIds}
-        defaultHeight={assistantPanelVisible ? undefined : 300}
-      />
-      <AssistantPanel
-        playlistId={playlistId}
-        versionId={version.id}
-        userEmail={userEmail}
-        onInsertNote={handleInsertNote}
-      />
+        <VersionHeader
+          shotCode={entityName}
+          versionNumber={versionNumber}
+          submittedBy={version.user?.name}
+          dateSubmitted={formatDate(version.created_at as string)}
+          versionStatus={selectedVersionStatus}
+          projectId={version.project?.id}
+          version={version}
+          playlistId={playlistId}
+          thumbnailUrl={version.thumbnail}
+          links={links}
+          onBack={handleBack}
+          onNext={handleNext}
+          onInReview={handleInReview}
+          onSetInReview={handleSetInReview}
+          onVersionStatusChange={handleVersionStatusChange}
+          prodtrackDetailUrl={activeProdtrackUrl}
+          prodtrackTabUsesExtension={extensionAvailable}
+          onSyncProdtrackTab={
+            extensionAvailable ? handleSyncProdtrackTab : undefined
+          }
+          syncProdtrackDisabled={syncProdtrackDisabled}
+          syncProdtrackTitle={syncProdtrackTitle}
+          canGoBack={canGoBack}
+          canGoNext={canGoNext}
+          hasInReview={hasInReview}
+          isCurrentVersionInReview={isCurrentVersionInReview}
+          isInReviewPinned={isInReviewPinned}
+          isSettingInReview={isSettingInReview}
+          onRefresh={handleRefreshClick}
+        />
+        <NoteEditor
+          ref={noteEditorRef}
+          projectId={version.project?.id}
+          currentVersion={version}
+          draftNote={draftNote}
+          updateDraftNote={updateDraftNote}
+          saveAttachmentIds={saveAttachmentIds}
+          defaultHeight={assistantPanelVisible ? undefined : 300}
+        />
+        <AssistantPanel
+          playlistId={playlistId}
+          versionId={version.id}
+          userEmail={userEmail}
+          onInsertNote={handleInsertNote}
+        />
       </ContentWrapper>
     </>
   );

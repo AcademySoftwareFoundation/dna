@@ -966,7 +966,9 @@ class ShotgridProvider(ProdtrackProviderBase):
             links = sg_note.get("note_links", [])
             # Handle shallow links as dicts or list of dicts
             if isinstance(links, list):
-                linked_vids = [l["id"] for l in links if l["type"] == "Version"]
+                linked_vids = [
+                    link["id"] for link in links if link["type"] == "Version"
+                ]
             elif isinstance(links, dict) and links["type"] == "Version":
                 linked_vids = [links["id"]]
 
@@ -1502,8 +1504,8 @@ def _to_sg_id(entity_id: str) -> int:
     """Translate an opaque DNA entity ID into a ShotGrid integer ID."""
     try:
         return int(entity_id)
-    except (TypeError, ValueError):
-        raise ValueError(f"Invalid ShotGrid entity ID: {entity_id!r}")
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid ShotGrid entity ID: {entity_id!r}") from exc
 
 
 def _to_dna_link(value):
