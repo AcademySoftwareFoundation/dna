@@ -68,8 +68,6 @@ const URL_PLACEHOLDER = 'Paste meeting URL...';
  * once, in the right place, rather than following the animation.
  */
 const OPEN_SETTLE_MS = 280;
-/** The people picker's starting value in the app's in-room panel. */
-const PEOPLE_UNSET = 'Not sure';
 
 /** The first few versions of the demos' current playlist; the first is in review. */
 const VERSIONS = DEMO_PLAYLISTS[0].versions.slice(0, 3).map(demoVersion);
@@ -103,12 +101,9 @@ interface Targets {
   urlInput: HTMLInputElement | null;
   start: HTMLButtonElement | null;
   stop: HTMLButtonElement | null;
-  /** In-room: the microphone and people pickers, and whichever list is open. */
+  /** In-room: the microphone picker, and its list when open. */
   micSelect: HTMLElement | null;
-  peopleSelect: HTMLElement | null;
   selectList: Element | null;
-  /** In-room: a number of people has been picked. */
-  peopleChosen: boolean;
   /** In-room: the transcript's Edit / Done toggle, first speaker field and Apply to all. */
   editToggle: Element | null;
   speakerField: Element | null;
@@ -124,9 +119,7 @@ const NO_TARGETS: Targets = {
   start: null,
   stop: null,
   micSelect: null,
-  peopleSelect: null,
   selectList: null,
-  peopleChosen: false,
   editToggle: null,
   speakerField: null,
   applyAll: null,
@@ -295,19 +288,13 @@ function Session({
         start: findButton(popover, 'Start Transcription'),
         stop: findButton(popover, 'Stop Transcription'),
         micSelect: null,
-        peopleSelect: null,
         selectList: document.querySelector('.rt-SelectContent'),
-        peopleChosen: false,
         editToggle: rootRef.current?.querySelector('[data-demo-rename="toggle"]') ?? null,
         speakerField: rootRef.current?.querySelector('[data-demo-rename="speaker"]') ?? null,
         applyAll: rootRef.current?.querySelector('[data-demo-rename="apply"]') ?? null,
       };
       next.micSelect =
         popover?.querySelector<HTMLElement>('[aria-labelledby="in-room-mic-label"]') ?? null;
-      next.peopleSelect =
-        popover?.querySelector<HTMLElement>('[aria-labelledby="in-room-speakers-label"]') ?? null;
-      const people = next.peopleSelect?.textContent?.trim();
-      next.peopleChosen = !!people && people !== PEOPLE_UNSET;
       setTargets((prev) => (sameTargets(prev, next) ? prev : next));
     };
     const observer = new MutationObserver(find);
@@ -429,24 +416,17 @@ function Session({
       }
       if (!menuAtRest) return null;
       const micChosen = micId !== DEMO_DEFAULT_MIC;
-      // A picker's list is open: point at the list itself.
+      // The picker's list is open: point at the list itself.
       if (t.selectList) {
         if (!listAtRest) return null;
         return {
           target: t.selectList,
-          title: micChosen ? 'Pick how many people will talk' : 'Pick the table microphone',
+          title: 'Pick the table microphone',
           sides: ['right', 'left', 'above', 'below'],
         };
       }
       if (!micChosen && t.micSelect) {
         return {target: t.micSelect, title: `${press} to choose a microphone`, sides: ['right', 'above', 'below']};
-      }
-      if (!t.peopleChosen && t.peopleSelect) {
-        return {
-          target: t.peopleSelect,
-          title: `${press} to say how many people are speaking`,
-          sides: ['right', 'above', 'below'],
-        };
       }
       return t.start
         ? {target: t.start, title: `${press} Start Transcription`, sides: ['right', 'below', 'above']}

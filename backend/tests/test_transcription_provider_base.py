@@ -180,14 +180,14 @@ class TestGetTranscriptionProvider:
 class TestInRoomProvider:
     """In-room meetings have their own provider, chosen separately."""
 
-    def test_in_room_mode_returns_whisperlive_by_default(self):
-        from dna.transcription_providers.whisperlive import (
-            WhisperLiveTranscriptionProvider,
+    def test_in_room_mode_returns_whisperlivekit_by_default(self):
+        from dna.transcription_providers.whisperlivekit import (
+            WhisperLiveKitTranscriptionProvider,
         )
 
         with mock.patch.dict("os.environ", {"TRANSCRIPTION_PROVIDER": "vexa"}):
             provider = get_transcription_provider(MeetingMode.IN_ROOM)
-        assert isinstance(provider, WhisperLiveTranscriptionProvider)
+        assert isinstance(provider, WhisperLiveKitTranscriptionProvider)
 
     def test_raises_error_for_unknown_in_room_provider(self):
         with mock.patch.dict("os.environ", {"IN_ROOM_TRANSCRIPTION_PROVIDER": "nope"}):

@@ -1,4 +1,4 @@
-"""Turn DNA's glossaries into WhisperLive hotwords.
+"""Turn DNA's glossaries into hotwords for a Whisper-based transcriber.
 
 Whisper mishears production shorthand ("comp" as "count", "roto" as
 "Naruto"). Passing the glossary terms as hotwords biases it toward them. Only

@@ -3167,7 +3167,6 @@ _IN_ROOM_MAX_CHUNK_BYTES = 256 * 1024
 _IN_ROOM_START_TIMEOUT_SECONDS = 10.0
 _IN_ROOM_SAMPLE_RATE = 16000
 _IN_ROOM_LANGUAGE_RE = re.compile(r"^[a-z]{2,3}$")
-_IN_ROOM_MAX_SPEAKERS = 10
 
 
 @app.websocket("/ws/sessions/{session_id}/audio")
@@ -3246,15 +3245,6 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
         isinstance(language, str) and _IN_ROOM_LANGUAGE_RE.match(language)
     ):
         language = None
-    # How many people are speaking, if the user said; anything else means
-    # "not sure" and leaves the transcriber to work it out.
-    max_speakers = start.get("max_speakers")
-    if not (
-        isinstance(max_speakers, int)
-        and not isinstance(max_speakers, bool)
-        and 1 <= max_speakers <= _IN_ROOM_MAX_SPEAKERS
-    ):
-        max_speakers = None
 
     # The recording itself (which can outlive this socket) belongs to the
     # transcription service; this handler only moves messages.
@@ -3264,7 +3254,6 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
         websocket,
         project_id=dna_session.project_id,
         language=language,
-        max_speakers=max_speakers,
         resume_id=start.get("resume"),
     )
 

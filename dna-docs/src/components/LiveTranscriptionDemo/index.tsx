@@ -15,8 +15,7 @@ const TranscriptionDemo = lazy(() => import('./TranscriptionDemo'));
  * beside the Transcript panel, with a pretend meeting bot behind it. Walks
  * through joining a call, pausing and resuming, and stopping. With
  * `mode="in_room"` the menu shows its microphone panel instead, with a
- * pretend recorder: pick a microphone and the number of people, start, and
- * stop. Used in docs/guides/5-transcription.mdx.
+ * pretend recorder: pick a microphone, start, and stop. Used in docs/guides/5-transcription.mdx.
  */
 export default function LiveTranscriptionDemo({
   caption,

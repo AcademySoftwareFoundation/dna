@@ -101,7 +101,6 @@ class AudioRecordingManager:
         client: AudioClient,
         project_id: Optional[str] = None,
         language: Optional[str] = None,
-        max_speakers: Optional[int] = None,
         resume_id: Optional[str] = None,
     ) -> tuple[AudioRecording, bool]:
         """Attach ``client`` to the session's recording.
@@ -141,9 +140,7 @@ class AudioRecordingManager:
             id=uuid.uuid4().hex, session_id=session_id, client=client
         )
         self.recordings[session_id] = recording
-        recording.stream = await self._open_stream(
-            recording, project_id, language, max_speakers
-        )
+        recording.stream = await self._open_stream(recording, project_id, language)
         return recording, False
 
     async def start(self, recording: AudioRecording) -> None:
@@ -234,7 +231,6 @@ class AudioRecordingManager:
         recording: AudioRecording,
         project_id: Optional[str],
         language: Optional[str],
-        max_speakers: Optional[int],
     ) -> AudioStream:
         """Open the provider's stream for a recording.
 
@@ -311,5 +307,4 @@ class AudioRecordingManager:
             on_relabel=on_relabel,
             language=language,
             hotwords=await self._hotwords(project_id),
-            max_speakers=max_speakers,
         )

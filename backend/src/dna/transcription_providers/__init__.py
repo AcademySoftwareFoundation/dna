@@ -12,7 +12,9 @@ from dna.transcription_providers.transcription_provider_base import (
     get_transcription_provider,
 )
 from dna.transcription_providers.vexa import VexaTranscriptionProvider
-from dna.transcription_providers.whisperlive import WhisperLiveTranscriptionProvider
+from dna.transcription_providers.whisperlivekit import (
+    WhisperLiveKitTranscriptionProvider,
+)
 
 __all__ = [
     "AudioStream",
@@ -20,7 +22,7 @@ __all__ = [
     "ExtensionTranscriptionProvider",
     "TranscriptionProviderBase",
     "VexaTranscriptionProvider",
-    "WhisperLiveTranscriptionProvider",
+    "WhisperLiveKitTranscriptionProvider",
     "get_in_room_transcription_provider",
     "get_transcription_provider",
 ]

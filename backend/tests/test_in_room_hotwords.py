@@ -1,4 +1,4 @@
-"""Tests for turning glossaries into WhisperLive hotwords."""
+"""Tests for turning glossaries into hotwords for the transcriber."""
 
 from dna.glossary_config import get_default_glossary_global
 from dna.transcription_providers.hotwords import build_hotwords, glossary_terms

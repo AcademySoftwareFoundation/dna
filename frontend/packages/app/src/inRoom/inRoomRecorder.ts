@@ -33,11 +33,6 @@ export interface InRoomStartOptions {
   deviceId: string | null;
   /** ISO 639-1 code, or '' to auto-detect. */
   language: string;
-  /**
-   * How many people are speaking, or null when not known. Stops the
-   * transcriber inventing extra speakers.
-   */
-  maxSpeakers?: number | null;
   /** The events socket URL (`VITE_WS_URL`); the audio socket sits beside it. */
   eventsWsUrl: string;
   token: string | null;
@@ -287,7 +282,6 @@ export class InRoomRecorder {
           type: 'start',
           language: options.language,
           sample_rate: IN_ROOM_SAMPLE_RATE,
-          ...(options.maxSpeakers ? { max_speakers: options.maxSpeakers } : {}),
           ...(this.recordingId ? { resume: this.recordingId } : {}),
         })
       );

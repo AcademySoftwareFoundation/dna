@@ -17,23 +17,6 @@ interface InRoomTranscriptionPanelProps {
   /** False when there is no session to record into yet. */
   canStart: boolean;
   isPaused: boolean;
-  /** Whether this deployment tells speakers apart; hides the people count. */
-  speakerDetection?: boolean;
-}
-
-const SPEAKER_COUNT_KEY = 'dna-in-room-speaker-count';
-const SPEAKER_COUNT_UNKNOWN = 'auto';
-const SPEAKER_COUNTS = [2, 3, 4, 5, 6, 7, 8, 9, 10];
-
-function readStoredSpeakerCount(): string {
-  try {
-    const stored = localStorage.getItem(SPEAKER_COUNT_KEY);
-    return stored && SPEAKER_COUNTS.includes(Number(stored))
-      ? stored
-      : SPEAKER_COUNT_UNKNOWN;
-  } catch {
-    return SPEAKER_COUNT_UNKNOWN;
-  }
 }
 
 const Section = styled.div`
@@ -147,17 +130,7 @@ export function InRoomTranscriptionPanel({
   language,
   canStart,
   isPaused,
-  speakerDetection = false,
 }: InRoomTranscriptionPanelProps) {
-  const [speakerCount, setSpeakerCount] = useState(readStoredSpeakerCount);
-  const selectSpeakerCount = (value: string) => {
-    setSpeakerCount(value);
-    try {
-      localStorage.setItem(SPEAKER_COUNT_KEY, value);
-    } catch {
-      // Remembering the choice is a convenience only.
-    }
-  };
   const { status, devices, selectedId, select, requestAccess } =
     useAudioInputDevices(true);
   const { isActive } = recording;
@@ -166,10 +139,7 @@ export function InRoomTranscriptionPanel({
   const handleStart = () =>
     recording.start(
       selectedId === DEFAULT_AUDIO_INPUT ? null : selectedId,
-      language,
-      speakerDetection && speakerCount !== SPEAKER_COUNT_UNKNOWN
-        ? Number(speakerCount)
-        : null
+      language
     );
 
   return (
@@ -204,33 +174,6 @@ export function InRoomTranscriptionPanel({
             ))}
           </Select.Content>
         </Select.Root>
-      )}
-
-      {speakerDetection && (
-        <>
-          <FieldLabel id="in-room-speakers-label">People speaking</FieldLabel>
-          <Select.Root
-            value={speakerCount}
-            onValueChange={selectSpeakerCount}
-            disabled={isActive}
-          >
-            <Select.Trigger aria-labelledby="in-room-speakers-label" />
-            <Select.Content>
-              <Select.Item value={SPEAKER_COUNT_UNKNOWN}>Not sure</Select.Item>
-              {SPEAKER_COUNTS.map((count) => (
-                <Select.Item key={count} value={String(count)}>
-                  {count}
-                </Select.Item>
-              ))}
-            </Select.Content>
-          </Select.Root>
-          {!isActive && (
-            <Text size="1" color="gray">
-              Setting this keeps one person from being split into several
-              speakers.
-            </Text>
-          )}
-        </>
       )}
 
       {!isActive && status === 'denied' && (

@@ -26,8 +26,6 @@ export type DemoMeetingMode = 'video_conference' | 'in_room';
 export type DemoInRoomStatus = 'idle' | 'starting' | 'recording';
 /** The microphone picker's "System default" (DEFAULT_AUDIO_INPUT in the app). */
 export const DEMO_DEFAULT_MIC = 'default';
-/** Where the app's in-room panel remembers the people count. */
-const SPEAKER_COUNT_KEY = 'dna-in-room-speaker-count';
 /** Starting... before the pretend recorder is live. */
 const IN_ROOM_START_MS = 1200;
 
@@ -104,17 +102,6 @@ export function TranscriptionDemoProvider({
     };
   }, [sessionId]);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
-
-  // Each run starts with the people count on "Not sure", as a first visit to
-  // the app would; the panel reads this when the menu opens.
-  useState(() => {
-    if (mode !== 'in_room') return;
-    try {
-      localStorage.removeItem(SPEAKER_COUNT_KEY);
-    } catch {
-      // Storage can be unavailable; the count then simply isn't remembered.
-    }
-  });
 
   const startInRoom = useCallback(() => {
     setPaused(false);
@@ -260,10 +247,6 @@ export function useMeetingMode() {
   return {mode, inRoomAvailable: mode === 'in_room'};
 }
 
-export function useTranscriptionCapabilities() {
-  return {data: {in_room_speaker_detection: true}};
-}
-
 /** A pretend recorder: Start goes live a moment later, Stop ends it. */
 export function useInRoomTranscription(sessionId: string | null) {
   const {inRoomStatus, inRoomStartedAt, startInRoom, stopInRoom} = useTranscriptionDemo();
@@ -276,8 +259,7 @@ export function useInRoomTranscription(sessionId: string | null) {
     reconnecting: false,
     connectionLost: false,
     isActive: inRoomStatus !== 'idle',
-    start: (_deviceId: string | null, _language: string, _maxSpeakers?: number | null) =>
-      startInRoom(),
+    start: (_deviceId: string | null, _language: string) => startInRoom(),
     stop: stopInRoom,
     clearError: () => undefined,
   };

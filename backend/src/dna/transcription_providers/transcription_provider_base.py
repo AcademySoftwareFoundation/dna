@@ -185,7 +185,6 @@ class TranscriptionProviderBase:
         on_relabel: Optional[RelabelCallback] = None,
         language: Optional[str] = None,
         hotwords: Optional[str] = None,
-        max_speakers: Optional[int] = None,
     ) -> AudioStream:
         """Open a stream that transcribes audio DNA is given directly.
 
@@ -201,7 +200,6 @@ class TranscriptionProviderBase:
           provider has since changed its mind about.
         - ``language``: ISO 639-1 code, or None to auto-detect.
         - ``hotwords``: terms the transcriber should favour, comma separated.
-        - ``max_speakers``: how many people are speaking, when known.
         """
         raise NotImplementedError()
 
@@ -280,14 +278,14 @@ def get_in_room_transcription_provider() -> TranscriptionProviderBase:
 
     It must implement ``open_audio_stream``.
     """
-    provider_type = os.getenv("IN_ROOM_TRANSCRIPTION_PROVIDER", "whisperlive")
+    provider_type = os.getenv("IN_ROOM_TRANSCRIPTION_PROVIDER", "whisperlivekit")
 
-    if provider_type == "whisperlive":
-        from dna.transcription_providers.whisperlive import (
-            WhisperLiveTranscriptionProvider,
+    if provider_type == "whisperlivekit":
+        from dna.transcription_providers.whisperlivekit import (
+            WhisperLiveKitTranscriptionProvider,
         )
 
-        return WhisperLiveTranscriptionProvider()
+        return WhisperLiveKitTranscriptionProvider()
 
     raise ValueError(f"Unknown in-room transcription provider: {provider_type}")
 

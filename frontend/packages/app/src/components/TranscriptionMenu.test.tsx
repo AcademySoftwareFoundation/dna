@@ -34,7 +34,6 @@ const IDLE_RECORDING = {
   connectionLost: false,
   isActive: false,
 } as const;
-let speakerDetection = false;
 
 const useAudioInputDevices = vi.fn<
   (enabled: boolean) => UseAudioInputDevicesResult
@@ -43,9 +42,6 @@ const useAudioInputDevices = vi.fn<
 vi.mock('../hooks', () => ({
   DEFAULT_AUDIO_INPUT: 'default',
   useMeetingMode: () => meetingMode,
-  useTranscriptionCapabilities: () => ({
-    data: { in_room_speaker_detection: speakerDetection },
-  }),
   useInRoomTranscription: () => inRoom,
   useInRoomLevel: () => undefined,
   useAudioInputDevices: (enabled: boolean) => useAudioInputDevices(enabled),
@@ -94,7 +90,6 @@ describe('TranscriptionMenu meeting mode', () => {
   beforeEach(() => {
     useAudioInputDevices.mockClear();
     localStorage.clear();
-    speakerDetection = false;
     meetingMode = VIDEO_CONFERENCE;
     botStatus = 'idle';
     inRoom = {
@@ -151,45 +146,8 @@ describe('TranscriptionMenu meeting mode', () => {
       fireEvent.click(
         screen.getByRole('button', { name: /start transcription/i })
       );
-      expect(inRoom.start).toHaveBeenLastCalledWith('usb-1', 'en', null);
+      expect(inRoom.start).toHaveBeenLastCalledWith('usb-1', 'en');
     });
-  });
-
-  it('asks how many people are speaking only when speakers are told apart', () => {
-    meetingMode = IN_ROOM;
-    const { unmount } = openMenu();
-    expect(screen.queryByText('People speaking')).not.toBeInTheDocument();
-    unmount();
-
-    speakerDetection = true;
-    openMenu();
-    expect(screen.getByText('People speaking')).toBeInTheDocument();
-    expect(screen.getByText('Not sure')).toBeInTheDocument();
-  });
-
-  it('starts with the remembered number of people', () => {
-    meetingMode = IN_ROOM;
-    speakerDetection = true;
-    localStorage.setItem('dna-in-room-speaker-count', '2');
-    openMenu();
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /start transcription/i })
-    );
-
-    expect(vi.mocked(inRoom.start).mock.calls[0][2]).toBe(2);
-  });
-
-  it('ignores a remembered number of people when detection is off', () => {
-    meetingMode = IN_ROOM;
-    localStorage.setItem('dna-in-room-speaker-count', '2');
-    openMenu();
-
-    fireEvent.click(
-      screen.getByRole('button', { name: /start transcription/i })
-    );
-
-    expect(vi.mocked(inRoom.start).mock.calls[0][2]).toBeNull();
   });
 
   it('sends no device id for the system default microphone', () => {

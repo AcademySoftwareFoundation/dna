@@ -40,10 +40,10 @@ TRANSCRIPTION_ROUTE="vexa"
 # and the frontend .env; the user pastes the same value into the extension popup.
 EXTENSION_KEY=""
 
-# WhisperLive as the backend reaches it inside the compose network. In-room
+# WhisperLiveKit as the backend reaches it inside the compose network. In-room
 # transcription pointed anywhere else uses an external server, so the local
 # container is not started.
-WHISPERLIVE_LOCAL_URL="ws://whisperlive:9090"
+WHISPERLIVEKIT_LOCAL_URL="ws://whisperlivekit:8000/asr"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -252,21 +252,13 @@ in_room_enabled() {
         "$BACKEND_DIR/docker-compose.local.yml")" == "true" ]]
 }
 
-# True when in-room transcription is on and uses the bundled WhisperLive
-# container, i.e. the stack has to include docker-compose.whisperlive.yml.
-in_room_needs_local_whisperlive() {
+# True when in-room transcription is on and uses the bundled WhisperLiveKit
+# container, i.e. the stack has to include docker-compose.whisperlivekit.yml.
+in_room_needs_local_whisperlivekit() {
     in_room_enabled || return 1
     local url
-    url="$(read_compose_value WHISPERLIVE_URL "$BACKEND_DIR/docker-compose.local.yml")"
-    [[ -z "$url" || "${url%/}" == "$WHISPERLIVE_LOCAL_URL" ]]
-}
-
-# The voice embedding service runs from the bundled WhisperLive image, so it
-# is only started alongside it, and only when speakers are being told apart.
-in_room_needs_speaker_embedding() {
-    in_room_needs_local_whisperlive || return 1
-    [[ "$(read_compose_value DNA_IN_ROOM_SPEAKER_DETECTION \
-        "$BACKEND_DIR/docker-compose.local.yml")" != "false" ]]
+    url="$(read_compose_value WHISPERLIVEKIT_URL "$BACKEND_DIR/docker-compose.local.yml")"
+    [[ -z "$url" || "${url%/}" == "$WHISPERLIVEKIT_LOCAL_URL" ]]
 }
 
 current_in_room_label() {
@@ -848,7 +840,7 @@ apply_transcription_route() {
 # ── step 4.5: in-room transcription ───────────────────────────────────────────
 
 # In-room transcription captures a microphone in the DNA web app and transcribes
-# it with WhisperLive. It is independent of the transcription route above: each
+# it with WhisperLiveKit. It is independent of the transcription route above: each
 # user picks Video Conference or In-Room under Settings → Transcription.
 configure_in_room_transcription() {
     local compose="$BACKEND_DIR/docker-compose.local.yml"
@@ -861,7 +853,7 @@ configure_in_room_transcription() {
     echo ""
     echo -e "${BOLD}In-room transcription${NC}"
     echo "  For reviews held in one room with no video call: DNA records a"
-    echo "  microphone in the web app and transcribes it with WhisperLive."
+    echo "  microphone in the web app and transcribes it with WhisperLiveKit."
     echo "  This is in addition to the transcription route chosen above."
     echo ""
     read -r -p "  Enable in-room transcription? (${prompt}): " answer || answer=""
@@ -878,12 +870,14 @@ configure_in_room_transcription() {
     esac
 
     local wl_default wl_url
-    wl_default="$(read_compose_value WHISPERLIVE_URL "$compose")"
-    wl_default="${wl_default:-$WHISPERLIVE_LOCAL_URL}"
+    wl_default="$(read_compose_value WHISPERLIVEKIT_URL "$compose")"
+    wl_default="${wl_default:-$WHISPERLIVEKIT_LOCAL_URL}"
     echo ""
-    echo "  The DNA backend connects to WhisperLive. Keep ${WHISPERLIVE_LOCAL_URL}"
-    echo "  to run it locally in Docker, or enter the URL of an existing server."
-    read -r -p "  WhisperLive WebSocket URL [${wl_default}]: " wl_url || wl_url=""
+    echo "  The DNA backend connects to a WhisperLiveKit server. Keep"
+    echo "  ${WHISPERLIVEKIT_LOCAL_URL} to run it locally in Docker, or enter"
+    echo "  the URL of an existing server. It needs an NVIDIA GPU to keep up with"
+    echo "  live speech; the local container runs on CPU and falls behind."
+    read -r -p "  WhisperLiveKit WebSocket URL [${wl_default}]: " wl_url || wl_url=""
     wl_url="${wl_url:-$wl_default}"
 
     local mode_choice mode="video_conference"
@@ -901,8 +895,8 @@ configure_in_room_transcription() {
     [[ "$speakers_current" == "false" ]] && speakers_prompt="y/N"
     echo ""
     echo "  Speaker detection labels each segment \"Speaker 1\", \"Speaker 2\", ..."
-    echo "  by comparing voices while the recording runs. Nothing about a voice"
-    echo "  is saved, and nobody is identified by name."
+    echo "  using the speakers WhisperLiveKit reports. Nothing about a voice is"
+    echo "  saved, and nobody is identified by name."
     read -r -p "  Tell speakers apart? (${speakers_prompt}): " speakers_answer || speakers_answer=""
     if [[ -z "$speakers_answer" ]]; then
         [[ "$speakers_current" == "false" ]] && speakers="false"
@@ -914,22 +908,19 @@ configure_in_room_transcription() {
     fi
 
     ensure_env_var "DNA_ENABLE_IN_ROOM_TRANSCRIPTION" "true" "$compose"
-    ensure_env_var "WHISPERLIVE_URL" "$wl_url" "$compose"
+    ensure_env_var "WHISPERLIVEKIT_URL" "$wl_url" "$compose"
     ensure_env_var "DNA_DEFAULT_MEETING_MODE" "$mode" "$compose"
     ensure_env_var "DNA_IN_ROOM_SPEAKER_DETECTION" "$speakers" "$compose"
     ok "In-room transcription enabled in backend/docker-compose.local.yml"
-    ok "WhisperLive URL set to ${wl_url}; default meeting mode ${mode}"
+    ok "WhisperLiveKit URL set to ${wl_url}; default meeting mode ${mode}"
     if [[ "$speakers" == "true" ]]; then
         ok "Speaker detection on"
     else
         ok "Speaker detection off; in-room segments are labelled \"Speaker\""
     fi
-    if [[ "${wl_url%/}" != "$WHISPERLIVE_LOCAL_URL" ]]; then
-        info "Using an external WhisperLive server; the local container will not be started."
-        if [[ "$speakers" == "true" ]]; then
-            info "Speaker detection then relies on that server having pyannote.audio,"
-            info "unless SPEAKER_EMBEDDING_URL points at a DNA voice embedding service."
-        fi
+    if [[ "${wl_url%/}" != "$WHISPERLIVEKIT_LOCAL_URL" ]]; then
+        info "Using an external WhisperLiveKit server; the local container will not be started."
+        info "Start that server with --pcm-input, and --diarization for speaker labels."
     fi
 }
 
@@ -1275,6 +1266,15 @@ start_full_stack() {
     if [[ "$route" == "extension" ]]; then
         info "Starting the DNA stack with WhisperLive (no Vexa — first run may take a few minutes)..."
         (cd "$BACKEND_DIR" && make start-local-extension-detached)
+        if in_room_needs_local_whisperlivekit; then
+            info "Starting WhisperLiveKit for in-room transcription (first run builds the image)..."
+            (
+                cd "$BACKEND_DIR"
+                $(get_compose_cmd) -f docker-compose.yml -f docker-compose.local.yml \
+                    -f docker-compose.whisperlive.yml -f docker-compose.whisperlivekit.yml \
+                    up --build -d --no-deps whisperlivekit
+            )
+        fi
         ok "All services started"
         return
     fi
@@ -1297,8 +1297,7 @@ start_full_stack() {
     [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.vexa.yml -f docker-compose.debug.yml)
     compose_files+=(-f docker-compose.local.yml)
     [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.local.vexa.yml)
-    in_room_needs_local_whisperlive && compose_files+=(-f docker-compose.whisperlive.yml)
-    in_room_needs_speaker_embedding && compose_files+=(-f docker-compose.speaker-embedding.yml)
+    in_room_needs_local_whisperlivekit && compose_files+=(-f docker-compose.whisperlivekit.yml)
 
     info "Starting the full DNA stack (first run builds containers — this may take a few minutes)..."
     (
@@ -1341,8 +1340,11 @@ print_summary() {
     echo "  Running services:"
     echo "    DNA API      →  http://localhost:8000"
     echo "    API Docs     →  http://localhost:8000/docs"
-    if [[ "$route" == "extension" ]] || in_room_needs_local_whisperlive; then
+    if [[ "$route" == "extension" ]]; then
         echo "    WhisperLive  →  ws://localhost:9090"
+    fi
+    if in_room_needs_local_whisperlivekit; then
+        echo "    WhisperLiveKit → in Docker only (the backend reaches it at ${WHISPERLIVEKIT_LOCAL_URL})"
     fi
     if [[ "$route" == "extension" ]]; then
         :
@@ -1508,9 +1510,8 @@ restart_backend_if_running() {
         [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.vexa.yml -f docker-compose.debug.yml)
         compose_files+=(-f docker-compose.local.yml)
         [[ "$VEXA_HOSTED" != "true" ]] && compose_files+=(-f docker-compose.local.vexa.yml)
-        in_room_needs_local_whisperlive && compose_files+=(-f docker-compose.whisperlive.yml)
-        in_room_needs_speaker_embedding && compose_files+=(-f docker-compose.speaker-embedding.yml)
     fi
+    in_room_needs_local_whisperlivekit && compose_files+=(-f docker-compose.whisperlivekit.yml)
 
     info "Restarting ${container} so it loads the updated settings..."
     (
@@ -1518,12 +1519,9 @@ restart_backend_if_running() {
         $compose_cmd "${compose_files[@]}" up -d --no-deps --force-recreate api
         # Enabling in-room transcription on a running stack adds a service the
         # api-only recreate above would not start.
-        if [[ "$route" != "extension" ]] && in_room_needs_local_whisperlive; then
-            info "Starting WhisperLive for in-room transcription (first run builds the image)..."
-            $compose_cmd "${compose_files[@]}" up -d --no-deps whisperlive
-        fi
-        if in_room_needs_speaker_embedding; then
-            $compose_cmd "${compose_files[@]}" up -d --no-deps speaker-embedding
+        if in_room_needs_local_whisperlivekit; then
+            info "Starting WhisperLiveKit for in-room transcription (first run builds the image)..."
+            $compose_cmd "${compose_files[@]}" up -d --no-deps whisperlivekit
         fi
     )
     ok "${container} restarted"

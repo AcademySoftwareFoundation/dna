@@ -14,8 +14,8 @@ from main import app
 from dna import audio_recordings
 from dna.events import get_event_publisher, reset_event_publisher
 from dna.models.session import Session
-from dna.transcription_providers.whisperlive import InRoomRelayError
-from dna.transcription_providers.whisperlive import provider as whisperlive_provider
+from dna.transcription_providers.transcription_provider_base import AudioStreamError
+from dna.transcription_providers.whisperlivekit import provider as wlk_provider
 from dna.transcription_service import (
     get_transcription_service,
     reset_transcription_service,
@@ -40,7 +40,7 @@ def _session(**overrides) -> Session:
 
 
 class FakeRelay:
-    """Records what the endpoint does with the relay; no WhisperLive needed."""
+    """Records what the endpoint does with the relay; no transcription server needed."""
 
     instances: list["FakeRelay"] = []
     start_error: Exception | None = None
@@ -58,14 +58,10 @@ class FakeRelay:
         on_status,
         language=None,
         hotwords=None,
-        max_speakers=None,
-        embedder=None,
         on_relabel=None,
     ):
-        self.embedder = embedder
         self.on_relabel = on_relabel
         self.hotwords = hotwords
-        self.max_speakers = max_speakers
         self.session_id = session_id
         self.on_transcript = on_transcript
         self.on_status = on_status
@@ -118,7 +114,7 @@ class TestInRoomAudioWebSocket:
         svc.storage_provider = self.storage
         self.recordings = svc.recordings
         self.patches = [
-            mock.patch.object(whisperlive_provider, "InRoomRelay", FakeRelay),
+            mock.patch.object(wlk_provider, "WhisperLiveKitStream", FakeRelay),
             mock.patch.object(
                 main, "get_storage_provider_cached", lambda: self.storage
             ),
@@ -228,19 +224,6 @@ class TestInRoomAudioWebSocket:
             assert ws.receive_json()["type"] == "ready"
         assert FakeRelay.instances[0].hotwords is None
 
-    def test_speaker_count_is_passed_to_the_transcriber(self):
-        with _in_room(), self._connect() as ws:
-            ws.send_json({"type": "start", "max_speakers": 2})
-            assert ws.receive_json()["type"] == "ready"
-        assert FakeRelay.instances[0].max_speakers == 2
-
-    def test_missing_or_implausible_speaker_count_means_not_sure(self):
-        for value in (None, 0, 11, "2", True, 2.5):
-            with _in_room(), self._connect() as ws:
-                ws.send_json({"type": "start", "max_speakers": value})
-                ws.receive_json()
-            assert FakeRelay.instances[-1].max_speakers is None
-
     def test_blank_or_malformed_language_means_auto_detect(self):
         for language in ("", "English", 7):
             with _in_room(), self._connect() as ws:
@@ -255,7 +238,7 @@ class TestInRoomAudioWebSocket:
         assert FakeRelay.instances[0].stopped is True
 
     def test_start_failure_is_reported_and_leaves_the_session_untouched(self):
-        FakeRelay.start_error = InRoomRelayError(
+        FakeRelay.start_error = AudioStreamError(
             "Could not reach the transcription server."
         )
         with _in_room(), self._connect() as ws:
@@ -334,21 +317,6 @@ class TestInRoomAudioWebSocket:
         assert envelope["version_id"] == "7"
         # No frame speaker, so clients leave the text in progress alone.
         assert envelope["speaker"] is None
-
-    def test_an_embedder_is_given_to_the_relay_when_speakers_are_detected(self):
-        with _in_room(), self._connect() as ws:
-            ws.send_json({"type": "start"})
-            ws.receive_json()
-        assert FakeRelay.instances[0].embedder.url == "http://speaker-embedding:9100"
-
-        for env in (
-            {"DNA_IN_ROOM_SPEAKER_DETECTION": "false"},
-            {"SPEAKER_EMBEDDING_URL": "off"},
-        ):
-            with mock.patch.dict(os.environ, env), _in_room(), self._connect() as ws:
-                ws.send_json({"type": "start"})
-                ws.receive_json()
-            assert FakeRelay.instances[-1].embedder is None
 
     def test_a_second_recording_takes_over_the_session(self):
         with _in_room(), self._connect() as first:

@@ -68,7 +68,6 @@ const OPTIONS = {
   sessionId: 's1',
   deviceId: null,
   language: 'en',
-  maxSpeakers: 2,
   eventsWsUrl: 'ws://localhost:8000/ws',
   token: 't',
 };
@@ -127,7 +126,6 @@ describe('InRoomRecorder', () => {
     expect(socket.control[0]).toMatchObject({
       type: 'start',
       language: 'en',
-      max_speakers: 2,
     });
     expect(socket.control[0]).not.toHaveProperty('resume');
 

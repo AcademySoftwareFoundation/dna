@@ -25,7 +25,6 @@ import {
   useSession,
   useTranscriptionExtension,
   useMeetingMode,
-  useTranscriptionCapabilities,
   useInRoomTranscription,
 } from '../hooks';
 import { InRoomTranscriptionPanel } from './InRoomTranscriptionPanel';
@@ -458,7 +457,6 @@ export function TranscriptionMenu({
   // microphone controls. A bot or extension capture that is already running
   // keeps its own panel so it can still be watched and stopped.
   const { mode: meetingMode } = useMeetingMode();
-  const { data: capabilities } = useTranscriptionCapabilities();
   const inRoom = useInRoomTranscription(sessionId);
   // A recording in progress keeps the in-room controls even if the setting is
   // changed under it, so it can always be stopped.
@@ -860,9 +858,6 @@ export function TranscriptionMenu({
               language={language}
               canStart={sessionId != null}
               isPaused={isPaused}
-              speakerDetection={
-                capabilities?.in_room_speaker_detection ?? false
-              }
             />
           ) : extensionMode ? (
             renderExtensionPanel()
