@@ -6,8 +6,8 @@ const NoteQcFlowDemo = lazy(
 );
 
 /**
- * Plays the Note QC flow by itself, for a screen recording. Query
- * parameters are RecordingPage's.
+ * Plays the Note QC flow by itself, to share or record. Query parameters
+ * are RecordingPage's.
  */
 export default function NoteQcPage(): ReactNode {
   return (

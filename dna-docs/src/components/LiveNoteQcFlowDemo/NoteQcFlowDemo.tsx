@@ -106,7 +106,7 @@ const freshDraft = (): LocalDraftNote => ({
 });
 
 /**
- * Publishing a note with Note QC, playing by itself for a screen recording.
+ * Publishing a note with Note QC, playing by itself (to share or record).
  * The Publish Notes dialog opens on a note that names two other shots in
  * plain text; the "Link mentioned shots" check flags it, Fix turns the names
  * into proper links, and the note is published. The notes box, the QC pill

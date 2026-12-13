@@ -4,8 +4,8 @@ import RecordingPage from '@site/src/components/LiveNoteFlowDemo/RecordingPage';
 const NoteFlowDemo = lazy(() => import('@site/src/components/LiveNoteFlowDemo/NoteFlowDemo'));
 
 /**
- * Plays the transcription and AI note flow by itself, for a screen
- * recording. Query parameters are RecordingPage's.
+ * Plays the transcription and AI note flow by itself, to share or record.
+ * Query parameters are RecordingPage's.
  */
 export default function NoteFlowPage(): ReactNode {
   return (

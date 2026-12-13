@@ -133,7 +133,7 @@ const freshDraft = (): LocalDraftNote => ({
 });
 
 /**
- * The whole note-taking flow, playing by itself for a screen recording:
+ * The whole note-taking flow, playing by itself (to share or record):
  * the transcript streams in, a reviewer types notes as they listen, then
  * opens the AI Assistant, which suggests what they missed, and inserts it.
  * The notes box and AI card are the app's real components.

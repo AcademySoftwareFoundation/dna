@@ -22,8 +22,9 @@ export interface RecordingOptions {
 }
 
 /**
- * A bare page (no navbar or footer) around a self-playing demo, for making
- * a screen recording or GIF. Not linked from the site.
+ * A bare page (no navbar or footer) around a self-playing demo: for sending
+ * to someone as a link, showing on screen, or recording. Not linked from the
+ * site's navigation; see contributing/demo-pages.mdx.
  *
  * Query parameters: `speed` (default 1; 2 plays twice as fast), `loop=0` to
  * play once and stop at the end, and `theme=light` or `theme=dark` to record
