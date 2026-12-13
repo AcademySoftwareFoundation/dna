@@ -206,3 +206,52 @@ declare module '@dna-app/hotkeys/hotkeysConfig' {
   /** The app's shortcuts with their default keys, in the given terminology. */
   export function buildHotkeyActions(terms: unknown): HotkeyAction[];
 }
+
+declare module '@dna-app/components/NoteQCResultPill' {
+  import type {ReactNode} from 'react';
+  import type {LocalDraftNote} from '@dna-app/components/NoteEditor';
+
+  /** The app's NoteQCResult (@dna/core interfaces). */
+  export interface NoteQCResult {
+    check_id: string;
+    check_name: string;
+    severity: 'warning' | 'error';
+    passed: boolean;
+    issue?: string | null;
+    evidence?: string | null;
+    note_suggestion?: string | null;
+    attribute_suggestion?: {
+      to?: string | null;
+      cc?: string | null;
+      subject?: string | null;
+      version_status?: string | null;
+      links?: {entity_type: string; entity_id: string; entity_name?: string}[] | null;
+    } | null;
+  }
+
+  export function NoteQCResultPill(props: {
+    /** Ignored checks are keyed `${draftKey}:${check_id}` in `ignored`. */
+    draftKey: string;
+    results: NoteQCResult[];
+    loading: boolean;
+    ignored: Set<string>;
+    onToggleIgnore: (checkId: string) => void;
+    onFix: (result: NoteQCResult) => void;
+    localDraft: LocalDraftNote;
+    onFixAll: (patch: Partial<LocalDraftNote>) => void;
+  }): ReactNode;
+}
+
+declare module '@dna-app/components/NoteQCDiffModal' {
+  import type {ReactNode} from 'react';
+  import type {LocalDraftNote} from '@dna-app/components/NoteEditor';
+  import type {NoteQCResult} from '@dna-app/components/NoteQCResultPill';
+
+  export function NoteQCDiffModal(props: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    draft: LocalDraftNote;
+    qcResult: NoteQCResult | null;
+    onApply: (patch: Partial<LocalDraftNote>) => Promise<void>;
+  }): ReactNode;
+}

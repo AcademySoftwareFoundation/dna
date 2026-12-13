@@ -1,0 +1,46 @@
+/* The demos' pointer, a macOS arrow, over the whole page. Its tip sits on
+   the point it is moved to. The X and Y movers ease differently (see
+   autoplay.tsx): both start fast and settle gently, Y a touch later, which
+   bends the path. */
+.pointerX,
+.pointerY {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.pointerX {
+  position: fixed;
+  /* Above anything the demo opens in a portal (popovers, dialogs). */
+  z-index: 2147483000;
+  opacity: 0;
+  transition-timing-function: cubic-bezier(0.22, 0.9, 0.3, 1), ease;
+  transition-property: transform, opacity;
+}
+
+.pointerY {
+  transition-timing-function: cubic-bezier(0.4, 0.6, 0.25, 1);
+  transition-property: transform;
+}
+
+.pointerShown {
+  opacity: 1;
+}
+
+.pointer {
+  display: block;
+  width: 24px;
+  height: 24px;
+  /* The arrow's tip is at (5.5, 2.8) in its 24px box. */
+  margin: -3px 0 0 -6px;
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 40%));
+  transform-origin: 5.5px 2.8px;
+  transition: scale 90ms ease-out;
+}
+
+.pointerClicking {
+  scale: 0.88;
+}

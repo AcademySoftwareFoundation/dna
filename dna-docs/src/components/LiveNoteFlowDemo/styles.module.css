@@ -1,0 +1,56 @@
+/* The note-taking flow, sized as one column of the app. */
+.root {
+  position: relative;
+  width: 760px;
+  max-width: 100%;
+  /* What the app's GlobalStyles set on :root, scoped to the demo. */
+  font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: opacity 450ms ease;
+}
+
+.fading {
+  opacity: 0;
+}
+
+/* Radix's root theme sizes itself to the viewport. */
+.root :global(.radix-themes) {
+  min-height: 0 !important;
+  font-family: inherit;
+}
+
+.root button,
+.root input {
+  font-family: inherit;
+}
+
+/* The app's content column: notes box, then the assistant panel. */
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  color: var(--c-text);
+  background: var(--c-bg-base);
+  border: 1px solid var(--dna-hairline);
+  border-radius: 12px;
+}
+
+.assistantPanel {
+  display: flex;
+  flex-direction: column;
+  height: 330px;
+}
+
+/* Under the tabs: the AI card at its own height, or the transcript filling
+   the rest and scrolling. The app pads its tab content 16px. */
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-top: 16px;
+  overflow-y: auto;
+}

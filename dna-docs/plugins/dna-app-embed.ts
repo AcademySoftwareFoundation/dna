@@ -28,6 +28,10 @@ export default function dnaAppEmbed(context: LoadContext): Plugin {
     path.resolve(context.siteDir, '../frontend/packages/app/src'),
   );
   const appComponents = path.join(appSrc, 'components');
+  // Where the app's imports are swapped for fakes: its components, and the
+  // Note QC helpers the QC components pull in (they import ../nomenclature,
+  // which reads Vite's import.meta.env).
+  const replacedFrom = [appComponents, path.join(appSrc, 'qc')];
   const mocks = path.resolve(
     context.siteDir,
     'src/components/LiveLoginDemo/appMocks',
@@ -115,7 +119,7 @@ export default function dnaAppEmbed(context: LoadContext): Plugin {
               context: string;
               contextInfo?: {issuer?: string};
             }) => {
-              if (resource.context !== appComponents) return;
+              if (!replacedFrom.includes(resource.context)) return;
               const issuer = resource.contextInfo?.issuer ?? '';
               const fake =
                 componentReplacements[issuer]?.[resource.request] ??
