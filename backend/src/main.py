@@ -469,7 +469,7 @@ async def get_current_user(
             status_code=401,
             detail=str(e),
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from e
 
 
 CurrentUserDep = Annotated[str, Depends(get_current_user)]
@@ -765,7 +765,7 @@ async def get_version(
             ),
         )
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.get(
@@ -793,7 +793,7 @@ async def get_playlist(
             ),
         )
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.get(
@@ -821,7 +821,7 @@ async def get_shot(
             ),
         )
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.get(
@@ -849,7 +849,7 @@ async def get_asset(
             ),
         )
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.get(
@@ -877,7 +877,7 @@ async def get_task(
             ),
         )
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.get(
@@ -905,7 +905,7 @@ async def get_note(
             ),
         )
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.get(
@@ -947,7 +947,7 @@ async def get_entity_schema(
             normalized, project_id, include_dna_fields=include_dna_fields
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.patch(
@@ -977,9 +977,9 @@ async def update_entity(
             request.additional_fields,
         )
     except NotImplementedError as e:
-        raise HTTPException(status_code=501, detail=str(e))
+        raise HTTPException(status_code=501, detail=str(e)) from e
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 # -----------------------------------------------------------------------------
@@ -1011,13 +1011,14 @@ def _add_context_links(
     prodtrack: ProdtrackProviderBase,
 ) -> None:
     """Ensure a version note also links its playlist and parent Shot/Asset."""
-    if not any(isinstance(l, Playlist) and l.id == playlist_id for l in links):
+    if not any(isinstance(link, Playlist) and link.id == playlist_id for link in links):
         links.append(_create_stub_entity("Playlist", playlist_id))
 
     version = prodtrack.get_entity("version", note.version_id, resolve_links=False)
     if version and version.entity:
         if not any(
-            l.id == version.entity.id and l.type == version.entity.type for l in links
+            link.id == version.entity.id and link.type == version.entity.type
+            for link in links
         ):
             links.append(version.entity)
 
@@ -1070,7 +1071,7 @@ async def create_note(
         )
         return cast(Note, provider.add_entity("note", note))
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 # -----------------------------------------------------------------------------
@@ -1111,7 +1112,7 @@ async def find_entities(
             entity_type, filters, additional_fields=request.additional_fields
         )
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.post(
@@ -1144,7 +1145,7 @@ async def search_entities(
         )
         return {"results": results}
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.get(
@@ -1164,7 +1165,7 @@ async def get_version_statuses(
         statuses = provider.get_version_statuses(project_id)
         return [StatusOption(**s) for s in statuses]
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.patch(
@@ -1186,7 +1187,7 @@ async def update_version_status(
     try:
         success = provider.update_version_status(version_id, request.status)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     if not success:
         raise HTTPException(status_code=502, detail="Failed to update version status")
     if request.playlist_id is not None:
@@ -1216,7 +1217,7 @@ async def get_user_by_email(
     try:
         return provider.get_user_by_email(user_email)
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 # -----------------------------------------------------------------------------
@@ -1243,7 +1244,7 @@ async def get_projects_for_user(
     try:
         return provider.get_projects_for_user(user_email)
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.get(
@@ -1261,7 +1262,7 @@ async def get_playlists_for_project(
     try:
         return provider.get_playlists_for_project(project_id)
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.post(
@@ -1285,7 +1286,7 @@ async def create_playlist(
     try:
         return provider.create_playlist(project_id, name)
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.post(
@@ -1348,9 +1349,9 @@ async def send_summary_email(
     except HTTPException:
         raise
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=str(e)) from e
 
 
 @app.get(
@@ -1416,7 +1417,7 @@ async def get_versions_for_playlist(
     try:
         return provider.get_versions_for_playlist(playlist_id)
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.post(
@@ -1439,7 +1440,7 @@ async def add_version_to_playlist(
         provider.add_version_to_playlist(playlist_id, version.id)
         return version
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 @app.post(
@@ -1485,7 +1486,7 @@ async def publish_notes(
     target_keys = {(t.user_email, t.version_id) for t in request.targets}
 
     notes_to_publish = []
-    for key, notes in notes_by_key.items():
+    for _key, notes in notes_by_key.items():
         # Sort by updated_at descending and take the most recent one
         most_recent = max(notes, key=lambda n: n.updated_at)
 
@@ -1601,9 +1602,9 @@ async def publish_notes(
             if is_scratch:
                 # The provider links the playlist itself; don't pass it twice
                 extra_links = [
-                    l
-                    for l in links
-                    if not (isinstance(l, Playlist) and l.id == playlist_id)
+                    link
+                    for link in links
+                    if not (isinstance(link, Playlist) and link.id == playlist_id)
                 ]
                 note_id = prodtrack.publish_playlist_note(
                     playlist_id=playlist_id,
@@ -1741,7 +1742,7 @@ async def publish_transcript(
             "version", request.version_id, resolve_links=False
         )
     except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
     # Version.project is a dict {type, id, name}, not an object — don't try
     # project_ref.id.
@@ -1785,7 +1786,7 @@ async def publish_transcript(
             )
             outcome = "created"
     except NotImplementedError as e:
-        raise HTTPException(status_code=501, detail=str(e))
+        raise HTTPException(status_code=501, detail=str(e)) from e
 
     entity_type = os.getenv("SHOTGRID_TRANSCRIPT_ENTITY", "CustomEntity01")
     # The row keeps the name it was created with; updates don't rename it.
@@ -1826,7 +1827,7 @@ async def publish_transcript(
                 f"system but local bookkeeping failed ({e.__class__.__name__}). "
                 f"Do not retry blindly; reconcile the row manually."
             ),
-        )
+        ) from e
 
     return PublishTranscriptResponse(
         transcript_entity_id=entity_id,
@@ -2170,7 +2171,9 @@ async def create_session(
         try:
             external = provider.create_session(project_id, name)
         except NotImplementedError as e:
-            raise HTTPException(status_code=501, detail=str(e) or "Not implemented")
+            raise HTTPException(
+                status_code=501, detail=str(e) or "Not implemented"
+            ) from e
         return await ensure_session_for_external(storage, external)
     return await storage.create_session(
         {
@@ -2675,7 +2678,7 @@ async def dispatch_session_bot(
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.delete(
@@ -2722,7 +2725,7 @@ async def stop_session_bot(
         )
         return stopped
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.get(
@@ -2750,7 +2753,7 @@ async def get_session_bot_status(
             Platform(dna_session.platform), dna_session.meeting_id
         )
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.get(
@@ -2771,7 +2774,7 @@ async def get_transcript(
     try:
         return await transcription_provider.get_transcript(platform, meeting_id)
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 @app.get(
@@ -2792,7 +2795,7 @@ async def get_segments_for_version(
     try:
         return await storage_provider.get_segments_for_version(playlist_id, version_id)
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 def _segment_updated_payload(segment: StoredSegment) -> dict[str, Any]:
@@ -2958,7 +2961,7 @@ async def get_transcription_languages(
     try:
         return await transcription_provider.get_transcription_languages()
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
 
 # -----------------------------------------------------------------------------
@@ -3257,4 +3260,4 @@ async def generate_note(
             context=context,
         )
     except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from e

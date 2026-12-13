@@ -43,9 +43,7 @@ function isNoOpSuggestion(text: string): boolean {
   );
 }
 
-function isUsableSuggestion(
-  text: string | null | undefined
-): text is string {
+function isUsableSuggestion(text: string | null | undefined): text is string {
   return (
     typeof text === 'string' &&
     text.trim().length > 0 &&
@@ -87,8 +85,10 @@ export function useAISuggestion({
       return;
     }
 
-    const initialGenerationSnapshot =
-      aiSuggestionManager.getGenerationState(playlistId, versionId);
+    const initialGenerationSnapshot = aiSuggestionManager.getGenerationState(
+      playlistId,
+      versionId
+    );
     setIsGenerating(initialGenerationSnapshot.isLoading);
     setError(initialGenerationSnapshot.error);
 
@@ -163,6 +163,7 @@ export function useAISuggestion({
           options
         );
       } catch {
+        // Errors are already recorded on generation state.
       }
     },
     [playlistId, versionId, userEmail]
@@ -196,8 +197,7 @@ export function useAISuggestion({
     }
 
     const versionChanged =
-      prevVersionRef.current !== null &&
-      prevVersionRef.current !== versionId;
+      prevVersionRef.current !== null && prevVersionRef.current !== versionId;
     const hasNote =
       versionId != null && (notesByVersionId[versionId]?.length ?? 0) > 0;
 
@@ -267,9 +267,7 @@ export function useAISuggestion({
   );
 
   const list =
-    isEnabled && versionId != null
-      ? (notesByVersionId[versionId] ?? [])
-      : [];
+    isEnabled && versionId != null ? (notesByVersionId[versionId] ?? []) : [];
   const activeIndex =
     !isEnabled || versionId == null || !list.length
       ? -1

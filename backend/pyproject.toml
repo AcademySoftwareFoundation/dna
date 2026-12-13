@@ -6,3 +6,29 @@ known_first_party = ["dna"]
 [tool.black]
 line-length = 88
 target-version = ["py311"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["F", "E", "B"]
+ignore = [
+    "E501", # Black owns line length
+    "I", # isort is already enforced
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI reads these defaults as dependency markers; they are not shared mutable state.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.File",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Form",
+    "fastapi.Header",
+    "fastapi.Cookie",
+    "fastapi.Security",
+]

@@ -110,7 +110,11 @@ const RemoveIcon = styled(X)`
   height: 14px;
 `;
 
-function labelFor(playlist: Playlist | undefined, id: string, fallback: string) {
+function labelFor(
+  playlist: Playlist | undefined,
+  id: string,
+  fallback: string
+) {
   if (!playlist) return `${fallback} ${id}`;
   return playlist.code || `${fallback} ${playlist.id}`;
 }

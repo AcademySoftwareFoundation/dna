@@ -64,9 +64,12 @@ const EditorWrapper = styled.div<{
           $isDragOver ? theme.colors.accent.main : theme.colors.border.subtle
         }`};
   box-shadow: ${({ $embedded, $isDragOver, theme }) =>
-    $embedded && $isDragOver ? `inset 0 0 0 2px ${theme.colors.accent.main}` : 'none'};
+    $embedded && $isDragOver
+      ? `inset 0 0 0 2px ${theme.colors.accent.main}`
+      : 'none'};
   border-radius: ${({ theme }) => theme.radii.lg};
-  transition: border-color ${({ theme }) => theme.transitions.fast},
+  transition:
+    border-color ${({ theme }) => theme.transitions.fast},
     box-shadow ${({ theme }) => theme.transitions.fast};
 `;
 
@@ -356,7 +359,9 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
       };
     }, [currentVersion?.user]);
 
-    const [editorHeight, setEditorHeight] = useState(defaultHeight ?? DEFAULT_HEIGHT);
+    const [editorHeight, setEditorHeight] = useState(
+      defaultHeight ?? DEFAULT_HEIGHT
+    );
     const [attachments, setAttachments] = useState<StagedAttachment[]>([]);
     const [isAttachmentTrayOpen, setIsAttachmentTrayOpen] = useState(false);
     const [attachFlashKey, setAttachFlashKey] = useState(0);
@@ -429,7 +434,12 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(
         const entries: StagedAttachment[] = results.map((result, i) =>
           result.status === 'fulfilled'
             ? result.value
-            : ({ id: newIds[i], previewUrl: '', backendId: newIds[i], broken: true } as StagedAttachment)
+            : ({
+                id: newIds[i],
+                previewUrl: '',
+                backendId: newIds[i],
+                broken: true,
+              } as StagedAttachment)
         );
 
         const next = [...attachmentsRef.current, ...entries];

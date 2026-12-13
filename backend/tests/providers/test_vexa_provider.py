@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from datetime import datetime
 from unittest import mock
 
 import httpx
@@ -14,7 +13,6 @@ from dna.models.transcription import (
     BotStatusEnum,
     Platform,
     Transcript,
-    TranscriptSegment,
 )
 from dna.transcription_providers.vexa import VexaTranscriptionProvider
 

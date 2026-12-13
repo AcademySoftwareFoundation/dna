@@ -5,13 +5,10 @@ from unittest import mock
 import pytest
 
 from dna.models.entity import (
-    Asset,
     Note,
     Playlist,
     Project,
     Shot,
-    Task,
-    User,
     Version,
 )
 

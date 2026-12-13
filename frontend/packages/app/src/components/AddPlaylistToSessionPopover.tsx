@@ -109,9 +109,12 @@ export function AddPlaylistToSessionPopover({
   const { data: playlists, isLoading } = useGetPlaylistsForProject(projectId);
 
   const { mutate: createPlaylist, isPending } = useMutation({
-    mutationFn: (name: string) => apiHandler.createPlaylist({ projectId, name }),
+    mutationFn: (name: string) =>
+      apiHandler.createPlaylist({ projectId, name }),
     onSuccess: (playlist) => {
-      void queryClient.invalidateQueries({ queryKey: ['playlists', projectId] });
+      void queryClient.invalidateQueries({
+        queryKey: ['playlists', projectId],
+      });
       setOpen(false);
       setQuery('');
       onSelect(playlist);
@@ -127,7 +130,9 @@ export function AddPlaylistToSessionPopover({
   const available = (playlists ?? []).filter((playlist) => {
     if (linkedPlaylistIds.includes(playlist.id)) return false;
     if (!lower) return true;
-    return playlistLabel(playlist, t.playlist.singular).toLowerCase().includes(lower);
+    return playlistLabel(playlist, t.playlist.singular)
+      .toLowerCase()
+      .includes(lower);
   });
 
   function choose(playlist: Playlist) {
@@ -173,11 +178,7 @@ export function AddPlaylistToSessionPopover({
                 disabled={isPending}
                 onClick={() => createPlaylist(trimmed)}
               >
-                {isPending ? (
-                  <Loader2 size={14} />
-                ) : (
-                  <Plus size={14} />
-                )}
+                {isPending ? <Loader2 size={14} /> : <Plus size={14} />}
                 Add {t.playlist.singular} "{trimmed}"
               </Row>
             )}

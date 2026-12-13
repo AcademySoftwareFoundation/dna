@@ -47,7 +47,7 @@ describe('MentionIndexProvider', () => {
     expect(mockedSearch).toHaveBeenCalledWith(
       expect.objectContaining({
         query: '',
-        projectId: "42",
+        projectId: '42',
       })
     );
   });

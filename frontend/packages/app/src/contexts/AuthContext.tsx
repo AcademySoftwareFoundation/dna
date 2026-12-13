@@ -217,8 +217,7 @@ function GoogleAuthProviderInner({ children }: GoogleAuthProviderInnerProps) {
     token,
     authProvider: 'google',
     signIn: handleSignIn,
-    signInWithEmail: () =>
-      console.warn('Use signIn for Google auth provider'),
+    signInWithEmail: () => console.warn('Use signIn for Google auth provider'),
     signOut: handleSignOut,
   };
 
@@ -254,6 +253,8 @@ export function AuthProvider({ children, clientId }: AuthProviderProps) {
   );
 }
 
+// Hook is exported beside its provider.
+// eslint-disable-next-line react-refresh/only-export-components -- see comment above
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) {

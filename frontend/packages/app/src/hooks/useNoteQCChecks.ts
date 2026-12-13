@@ -90,6 +90,9 @@ export function useNoteQCChecks({
     return () => {
       cancelled = true;
     };
+    // fingerprint is the draft identity. Depending on drafts would re-run QC
+    // on every content edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see comment above
   }, [open, playlistId, fingerprint]);
 
   const toggleIgnore = useCallback((dk: string, checkId: string) => {

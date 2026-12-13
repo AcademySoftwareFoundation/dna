@@ -30,10 +30,13 @@ export function removePlaylistId(
  * Null when the session's in-review is on a different playlist.
  */
 export function sessionInReviewForPlaylist(
-  session: Pick<
-    Session,
-    'in_review_playlist_id' | 'in_review_version_id' | 'in_review_pinned'
-  > | null | undefined,
+  session:
+    | Pick<
+        Session,
+        'in_review_playlist_id' | 'in_review_version_id' | 'in_review_pinned'
+      >
+    | null
+    | undefined,
   playlistId: string | null | undefined
 ): { versionId: string | null; pinned: boolean } {
   if (!session || !playlistId) {
@@ -58,7 +61,9 @@ export function preferredPlaylistVersion<T extends { id: string }>(
 ): T | null {
   if (versions.length === 0) return null;
   if (inReviewVersionId) {
-    const inReview = versions.find((version) => version.id === inReviewVersionId);
+    const inReview = versions.find(
+      (version) => version.id === inReviewVersionId
+    );
     if (inReview) return inReview;
   }
   return versions[0];

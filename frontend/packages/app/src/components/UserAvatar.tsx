@@ -10,7 +10,7 @@ import { useNomenclature } from '../nomenclature';
 interface UserAvatarProps {
   name?: string;
   imageUrl?: string;
-  size?: '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9';
+  size?: '1' | '2' | '3' | '4';
   onLogout?: () => void;
 }
 

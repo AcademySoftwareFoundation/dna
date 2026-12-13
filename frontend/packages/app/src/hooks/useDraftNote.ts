@@ -431,6 +431,9 @@ export function useDraftNote({
         );
       }
     }
+    // currentVersion and submitter only seed an empty draft. isPending is read
+    // inside the updater so a save does not reset the note.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see comment above
   }, [
     serverDraft,
     isEnabled,
@@ -457,6 +460,8 @@ export function useDraftNote({
     return () => {
       flushPending();
     };
+    // Depending on upsertMutation would flush whenever its identity changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see comment above
   }, [playlistId, versionId, userEmail, isEnabled]);
 
   useEffect(() => {

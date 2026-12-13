@@ -19,7 +19,7 @@ COMPOSE_LOCAL := $(COMPOSE_LOCAL_EXTENSION)
 
 .PHONY: start-local-vexa start-local-vexa-detached stop-local-vexa logs-local-vexa restart-local-vexa build-vexa \
 	start-local-extension start-local-extension-detached stop-local-extension logs-local-extension restart-local-extension build-extension \
-	start-local stop-local logs-local restart-local build docker-fix-api-image shell test test-cov test-cov-html venv-lint format-python seed-mock-db inject-transcript
+	start-local stop-local logs-local restart-local build docker-fix-api-image shell test test-cov test-cov-html venv-lint format-python lint-python fix-python seed-mock-db inject-transcript
 
 # ── Vexa stack ────────────────────────────────────────────────────────────────
 
@@ -116,12 +116,15 @@ openapi-check:
 		-v "$(abspath docs):/app/docs:ro" \
 		api python /app/scripts/export_openapi.py --check
 
+# Pinned to the version installed in .github/workflows/backend-ruff.yml.
+RUFF_VERSION := 0.17.6
+
 venv-lint:
 	@if [ ! -d ".venv-lint" ]; then \
 		echo "Creating virtual environment for linting..."; \
 		python3 -m venv .venv-lint; \
 		.venv-lint/bin/pip install --upgrade pip; \
-		.venv-lint/bin/pip install black isort; \
+		.venv-lint/bin/pip install black isort "ruff==$(RUFF_VERSION)"; \
 	else \
 		echo "Virtual environment already exists."; \
 	fi
@@ -129,6 +132,18 @@ venv-lint:
 format-python: venv-lint
 	.venv-lint/bin/black src/ tests/
 	.venv-lint/bin/isort src/ tests/
+
+lint-python: venv-lint
+	@if ! .venv-lint/bin/ruff --version 2>/dev/null | grep -qx "ruff $(RUFF_VERSION)"; then \
+		.venv-lint/bin/pip install "ruff==$(RUFF_VERSION)"; \
+	fi
+	.venv-lint/bin/ruff check src tests
+
+fix-python: venv-lint
+	@if ! .venv-lint/bin/ruff --version 2>/dev/null | grep -qx "ruff $(RUFF_VERSION)"; then \
+		.venv-lint/bin/pip install "ruff==$(RUFF_VERSION)"; \
+	fi
+	.venv-lint/bin/ruff check --fix src tests
 
 seed-mock-db:
 	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.local.yml run --rm api python -m dna.prodtrack_providers.mock_data.seed_db --project-id 124 --url https://aswf.shotgrid.autodesk.com --script-name DNA_local_testing --api-key '$(SHOTGRID_API_KEY)'
