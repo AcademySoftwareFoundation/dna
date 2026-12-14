@@ -11,6 +11,7 @@ import HomepageDeveloperShowcase from '@site/src/components/HomepageDeveloperSho
 import HomepageIntegrations from '@site/src/components/HomepageIntegrations';
 import HomepageTranscription from '@site/src/components/HomepageTranscription';
 import HomepagePlayerSync from '@site/src/components/HomepagePlayerSync';
+import HomepageLlm from '@site/src/components/HomepageLlm';
 import Heading from '@theme/Heading';
 
 import styles from './index.module.css';
@@ -72,6 +73,7 @@ export default function Home(): ReactNode {
         <HomepageIntegrations />
         <HomepageTranscription />
         <HomepagePlayerSync />
+        <HomepageLlm />
       </main>
     </Layout>
   );
