@@ -21,16 +21,20 @@ type Platform = {
   logo: string | {dark: string; light: string};
   /** On the roadmap rather than shipped: dimmed, with a "Planned" tag. */
   planned?: boolean;
+  /** The name under the logo, when the full name is too long for the row. */
+  short?: string;
 };
 
 const Platforms: Platform[] = [
   {
     name: 'Autodesk Flow Production Tracking',
+    short: 'Flow Production Tracking',
     href: 'https://www.autodesk.com/products/flow-production-tracking/overview',
     logo: {dark: 'img/prodtracking/flow_white.png', light: 'img/prodtracking/flow_black.png'},
   },
   {
     name: 'ftrack by Backlight',
+    short: 'ftrack',
     href: 'https://www.ftrack.com/',
     logo: 'img/prodtracking/ftrack.png',
     planned: true,
@@ -49,7 +53,7 @@ const Platforms: Platform[] = [
   },
 ];
 
-function PlatformLogo({name, href, logo, planned = false}: Platform) {
+function PlatformLogo({name, href, logo, planned = false, short}: Platform) {
   const dark = useBaseUrl(typeof logo === 'string' ? logo : logo.dark);
   const light = useBaseUrl(typeof logo === 'string' ? logo : logo.light);
   const label = planned ? `${name} (planned)` : name;
@@ -62,9 +66,9 @@ function PlatformLogo({name, href, logo, planned = false}: Platform) {
           <ThemedImage alt={label} className={styles.logo} sources={{dark, light}} />
         )}
       </Link>
-      {/* Shipped platforms keep the line empty so every logo sits level. */}
+      {/* The platform's name, as the other logo rows have. */}
       <span className={styles.tag} aria-hidden="true">
-        {planned ? 'Planned' : '\u00a0'}
+        {planned ? `${short ?? name} · Planned` : (short ?? name)}
       </span>
     </div>
   );

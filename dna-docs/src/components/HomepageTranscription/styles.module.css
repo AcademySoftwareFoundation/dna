@@ -97,6 +97,14 @@
   object-fit: contain;
 }
 
+/* The microphone standing in for an in-room meeting, which has no brand. */
+.icon {
+  width: auto;
+  height: 100%;
+  color: var(--ifm-font-color-base);
+  stroke-width: 1.5;
+}
+
 /* A wordmark (Zoom) is heavier than an icon at the same height, so it sits
    a little shorter than the row to read level with the Meet and Teams marks. */
 .wordmark {
