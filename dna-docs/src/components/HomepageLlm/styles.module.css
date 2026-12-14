@@ -1,0 +1,104 @@
+/* A window onto the picture, in the stage's right half and centred on its
+   height. It shows the picture's lower right four-fifths: the notes box and
+   the AI Assistant, with the right edge of the sidebar beside them. The
+   picture's top (the toolbar) and far left run off under the fades. Sized
+   as a share of the row, so the copy keeps its column at every width. */
+.picture {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 54%;
+  aspect-ratio: 1506 / 1276;
+  overflow: hidden;
+  transform: translateY(-50%);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* A quarter wider than the window, pinned to its bottom-right corner. */
+.screenshot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: block;
+  width: 125%;
+  /* The site caps images at their container's width. */
+  max-width: none;
+  height: auto;
+}
+
+/* The page background, so the fades follow light/dark mode. Inside the
+   window, so they cover the same part of the picture at every page width. */
+.fadeLeft,
+.fadeTop,
+.fadeBottom {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Across the slice of sidebar. */
+.fadeLeft {
+  background: linear-gradient(to right, var(--ifm-background-color) 0%, transparent 17%);
+}
+
+/* Down from the cut through the version's details. */
+.fadeTop {
+  background: linear-gradient(to bottom, var(--ifm-background-color) 0%, transparent 13%);
+}
+
+/* Only on the stacked layout, where the picture fades down into the copy. */
+.fadeBottom {
+  display: none;
+}
+
+@media (max-width: 996px) {
+  /* Stacked: the window across the stage's width, pinned to its bottom, so
+     the AI Assistant's draft shows. */
+  .picture {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    transform: none;
+  }
+
+  .fadeLeft,
+  .fadeTop {
+    display: none;
+  }
+
+  /* Down into the copy, as the other sections' pictures do. Later than
+     theirs, so the AI Assistant's draft stays readable above it. */
+  .fadeBottom {
+    display: block;
+    background: linear-gradient(to bottom, transparent 62%, var(--ifm-background-color) 100%);
+  }
+}
+
+/* ---------- Supported providers ---------- */
+
+.platforms {
+  margin-top: 3rem;
+}
+
+.logo,
+.icon {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* The plug standing in for "any OpenAI-compatible server". */
+.icon {
+  width: auto;
+  height: 100%;
+  color: var(--ifm-font-color-base);
+  stroke-width: 1.5;
+}
+
+/* Square icons rather than wordmarks, so taller than the other logo rows to
+   carry the same weight. Scoped to win over the shared row's mobile height. */
+.platforms .iconLink {
+  height: 56px;
+}
