@@ -27,9 +27,9 @@ const MENTIONED = ['TST_010_0010', 'TST_010_0030'];
 
 /** The note as the reviewer wrote it: the other shots named in plain text. */
 const NOTE = [
-  'Rack focus to the Ornithopter as it crosses in front of the harvester.',
-  `Match the sand dust level to ${MENTIONED[0]}.`,
-  `Check the fire bloom against ${MENTIONED[1]}.`,
+  'Slow push in down the walkway, ending on the rack.',
+  `Match the warm practical light to ${MENTIONED[0]}.`,
+  `Check the haze level against ${MENTIONED[1]}.`,
 ]
   .map((line) => `- ${line}`)
   .join('\n');

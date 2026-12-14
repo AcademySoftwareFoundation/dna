@@ -18,9 +18,9 @@ export const DEMO_PROJECT_ID = '101';
 
 export const DEMO_SUBMITTER: DemoEntity = {
   type: 'User',
-  id: 'john.dykstra',
-  name: 'John Dykstra',
-  email: 'john.dykstra@example.com',
+  id: 'lorne',
+  name: 'Lorne',
+  email: 'lorne@example.com',
 };
 
 /** The version whose notes the demo edits, in the app's Version shape. */
@@ -40,7 +40,7 @@ const user = (id: string, name: string): DemoEntity => ({
 });
 
 /** CC'd on the notes demo's draft from the start. */
-export const DEMO_CC: DemoEntity = user('dennis.muren', 'Dennis Muren');
+export const DEMO_CC: DemoEntity = user('dennis', 'Dennis');
 const shot = (code: string): DemoEntity => ({type: 'Shot', id: `s-${code}`, name: code});
 const asset = (code: string): DemoEntity => ({type: 'Asset', id: `a-${code}`, name: code});
 const version = (code: string): DemoEntity => ({type: 'Version', id: `v-${code}`, name: code});
@@ -49,16 +49,16 @@ const task = (name: string): DemoEntity => ({type: 'Task', id: `t-${name.toLower
 export const DEMO_ENTITIES: DemoEntity[] = [
   DEMO_SUBMITTER,
   DEMO_CC,
-  user('phil.tippett', 'Phil Tippett'),
-  user('douglas.trumbull', 'Douglas Trumbull'),
-  user('ray.harryhausen', 'Ray Harryhausen'),
-  user('john.knoll', 'John Knoll'),
-  user('richard.edlund', 'Richard Edlund'),
-  user('ken.ralston', 'Ken Ralston'),
-  user('rob.legato', 'Rob Legato'),
-  user('joe.letteri', 'Joe Letteri'),
-  user('stan.winston', 'Stan Winston'),
-  user('ed.catmull', 'Ed Catmull'),
+  user('phil', 'Phil'),
+  user('douglas', 'Douglas'),
+  user('ray', 'Ray'),
+  user('john', 'John'),
+  user('richard', 'Richard'),
+  user('ken', 'Ken'),
+  user('rob', 'Rob'),
+  user('joe', 'Joe'),
+  user('stan', 'Stan'),
+  user('ed', 'Ed'),
   shot('TST_010_0010'),
   shot('TST_010_0020'),
   shot('TST_010_0030'),

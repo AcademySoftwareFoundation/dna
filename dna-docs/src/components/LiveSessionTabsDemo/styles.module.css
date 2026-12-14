@@ -1,6 +1,9 @@
-/* Positioned for the guide bubble and checkmark, which render inside it. */
+/* Positioned for the guide bubble and checkmark, which render inside it.
+   Only as wide as the header's tabs need, centred like the other demos. */
 .root {
   position: relative;
+  max-width: 700px;
+  margin: 0 auto;
 }
 
 /* Framed like the other demos. */
