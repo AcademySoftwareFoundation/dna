@@ -7,7 +7,7 @@ import {useColorMode} from '@docusaurus/theme-common';
 import {useAccent} from '@site/src/accent';
 import {ACCENTS} from '@dna-app/styles/theme';
 import {themeVars} from '../LiveUiDemo/themeVars';
-import {ARTIST, NOTE_TO, VERSIONS} from '../LiveUiDemo/data';
+import {NOTE_TO, VERSIONS} from '../LiveUiDemo/data';
 import * as I from '../LiveUiDemo/icons';
 import {TranscriptFeed} from '../LiveInReviewDemo/TranscriptFeed';
 // The app's sidebar cards and notes box, from the UI demo.
@@ -20,11 +20,13 @@ const TARGET = 'TST_010_0010_comp_v001';
 /** The sidebar's cards: enough to fill the stage, no half card at the foot. */
 const CARDS = VERSIONS.slice(0, 5);
 
-const INITIALS = ARTIST.split(' ')
-  .map((n) => n[0])
-  .join('')
-  .toUpperCase()
-  .slice(0, 2);
+const initialsOf = (name: string) =>
+  name
+    .split(' ')
+    .map((n) => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
 
 /**
  * The bottom-right corner of the app, as a picture: the Transcript panel
@@ -73,8 +75,8 @@ export default function TranscriptionPicture() {
                       {v.shot}_{v.version}
                     </span>
                     <span className={uiStyles.artistRow}>
-                      <Avatar fallback={INITIALS} size="1" radius="full" variant="solid" color="indigo" />
-                      {ARTIST}
+                      <Avatar fallback={initialsOf(v.artist)} size="1" radius="full" variant="solid" color="indigo" />
+                      {v.artist}
                     </span>
                   </span>
                 </div>

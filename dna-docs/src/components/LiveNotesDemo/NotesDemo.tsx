@@ -20,7 +20,7 @@ import loginStyles from '../LiveLoginDemo/styles.module.css';
 import styles from './styles.module.css';
 
 /** What the Attach Image button adds, instead of opening a file picker. */
-const MARKUP_IMAGE = 'img/demo/TST_010_0040_markup.png';
+const MARKUP_IMAGE = 'img/demo/TST_010_0030_markup.png';
 /** Let the "1 Image" pill glow on its own for a moment before the tray opens. */
 const OPEN_TRAY_MS = 500;
 
@@ -85,7 +85,7 @@ export default function NotesDemo() {
       event.stopPropagation();
       void (async () => {
         const blob = await (await fetch(imageUrl)).blob();
-        const file = new File([blob], 'TST_010_0040_markup.png', {type: blob.type || 'image/png'});
+        const file = new File([blob], 'TST_010_0030_markup.png', {type: blob.type || 'image/png'});
         const input = app.querySelector<HTMLInputElement>('input[type="file"]');
         if (!input) return;
         try {

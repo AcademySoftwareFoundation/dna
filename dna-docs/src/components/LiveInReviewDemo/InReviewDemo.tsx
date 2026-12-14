@@ -10,7 +10,7 @@ import {ACCENTS, getTheme} from '@dna-app/styles/theme';
 import {VersionCard} from '@dna-app/components/VersionCard';
 import {demoVersion} from '../LiveLoginDemo/appMocks/entities';
 import {DEMO_PLAYLISTS, thumbnailFor} from '../LiveLoginDemo/appMocks/playlists';
-import {ARTIST, DATE_SUBMITTED} from '../LiveUiDemo/data';
+import {DATE_SUBMITTED, artistFor} from '../LiveUiDemo/data';
 import {Guide, type GuideStep} from '../LiveUiDemo/Guide';
 import * as I from '../LiveUiDemo/icons';
 import {themeVars} from '../LiveUiDemo/themeVars';
@@ -57,11 +57,13 @@ const FADE_MS = 400;
 /** The first few versions of the demos' current playlist. */
 const VERSIONS = DEMO_PLAYLISTS[0].versions.slice(0, 4).map(demoVersion);
 
-const INITIALS = ARTIST.split(' ')
-  .map((n) => n[0])
-  .join('')
-  .toUpperCase()
-  .slice(0, 2);
+const initials = (name: string) =>
+  name
+    .split(' ')
+    .map((n) => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
 
 /** "TST_010_0020_anim_v060" -> shot "TST_010_0020", version "anim_v060". */
 function splitName(name: string): {shot: string; code: string} {
@@ -229,7 +231,7 @@ export default function InReviewDemo() {
                       }}>
                       <VersionCard
                         version={v}
-                        artistName={ARTIST}
+                        artistName={artistFor(v.name)}
                         thumbnailUrl={thumbnailFor(v.name) && `${siteBase}${thumbnailFor(v.name)}`}
                         selected={i === selected}
                         inReview={i === inReview}
@@ -312,8 +314,8 @@ export default function InReviewDemo() {
                     <div className={styles.metaRow}>
                       <span className={uiStyles.metaLabel}>Submitted by</span>
                       <span className={uiStyles.metaValue}>
-                        <Avatar fallback={INITIALS} size="1" radius="full" variant="solid" color="indigo" />
-                        {ARTIST}
+                        <Avatar fallback={initials(artistFor(version.name))} size="1" radius="full" variant="solid" color="indigo" />
+                        {artistFor(version.name)}
                       </span>
                     </div>
                     <div className={styles.metaRow}>

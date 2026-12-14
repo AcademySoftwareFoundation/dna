@@ -2,6 +2,7 @@ import {lazy, Suspense, type ReactNode} from 'react';
 import BrowserOnly from '@docusaurus/BrowserOnly';
 import Heading from '@theme/Heading';
 import SectionLabel from '@site/src/components/SectionLabel';
+import {IMAGE_CREDIT} from '@site/src/components/LiveUiDemo/data';
 import styles from './styles.module.css';
 
 // The UI guide's live demo, rendered as a picture (see UiDemo's
@@ -51,6 +52,7 @@ export default function HomepageShowcase(): ReactNode {
               from the AI prompts to the production-tracking integration, is configurable and
               malleable to fit your pipeline.
             </p>
+            <p className={styles.credit}>{IMAGE_CREDIT}</p>
           </div>
         </div>
       </div>

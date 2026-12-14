@@ -21,12 +21,12 @@ import styles from './styles.module.css';
 const TRANSCRIPT = TRANSCRIPTS.find((t) => t.shot === 'TST_010_0020') ?? TRANSCRIPTS[0];
 
 /**
- * The reference note for that transcript, the one the prompt evals grade
- * against: evals/20260620/dataset/notes/TST_010_0020_ref.txt.
+ * The note for that transcript (edited from the reference note the prompt
+ * evals grade against: evals/20260620/dataset/notes/TST_010_0020_ref.txt).
  */
-const NOTE = `- Visibility of surroundings is good. Want to read items in room, but not see where room ends.
-- Digi-doubles are looking static. Need movement. Have them walk into their current position.
-- Lose highlights on top of throne, should look like alien material, not reflective.`;
+const NOTE = `- Candlelit surroundings are good. Want to read the candles and shelves, but not see the back wall.
+- Rifle handling is looking stiff. Need movement. Have him shift his weight as he lifts it.
+- Lose the spec on the jacket, should read as worn leather, not wet.`;
 
 /** What the demo types into the AI card's additional instructions. */
 const INSTRUCTIONS = 'Needs more cowbell';
@@ -35,9 +35,9 @@ const INSTRUCTIONS = 'Needs more cowbell';
  * The same note, regenerated with those instructions: cowbell at the end of
  * every sentence, in bold so styles.module.css can highlight it.
  */
-const COWBELL_NOTE = `- Visibility of surroundings is good, **cowbell**. Want to read items in room, but not see where room ends, **cowbell**.
-- Digi-doubles are looking static, **cowbell**. Need movement, **cowbell**. Have them walk into their current position, **cowbell**.
-- Lose highlights on top of throne, should look like alien material, not reflective, **cowbell**.`;
+const COWBELL_NOTE = `- Candlelit surroundings are good, **cowbell**. Want to read the candles and shelves, but not see the back wall, **cowbell**.
+- Rifle handling is looking stiff, **cowbell**. Need movement, **cowbell**. Have him shift his weight as he lifts it, **cowbell**.
+- Lose the spec on the jacket, should read as worn leather, not wet, **cowbell**.`;
 
 /** The app's placeholder on the instructions field (AssistantNote). */
 const INSTRUCTIONS_PLACEHOLDER = 'Additional instructions for the AI...';

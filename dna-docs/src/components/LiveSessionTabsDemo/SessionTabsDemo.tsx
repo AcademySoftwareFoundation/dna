@@ -30,7 +30,7 @@ import {
   useSessionTabsDemo,
 } from '../LiveLoginDemo/appMocks/sessionTabs';
 import {usePinPopoverOnTouch} from '../LiveLoginDemo/pinPopover';
-import {ARTIST} from '../LiveUiDemo/data';
+import {artistFor} from '../LiveUiDemo/data';
 import {Guide, type GuideStep} from '../LiveUiDemo/Guide';
 import * as I from '../LiveUiDemo/icons';
 import {themeVars} from '../LiveUiDemo/themeVars';
@@ -315,7 +315,7 @@ function Session({
                 }}>
                 <VersionCard
                   version={version}
-                  artistName={ARTIST}
+                  artistName={artistFor(version.name)}
                   thumbnailUrl={thumbnailFor(version.name) && `${siteBase}${thumbnailFor(version.name)}`}
                   inReview={isInReview}
                   inReviewPinned={isInReview && pinned}

@@ -15,6 +15,7 @@ import {DEMO_PROJECT_ID, demoVersion} from '../LiveLoginDemo/appMocks/entities';
 import {DEMO_PLAYLISTS, DEMO_PLAYLIST_ID, thumbnailFor} from '../LiveLoginDemo/appMocks/playlists';
 import {Guide, type GuideStep} from '../LiveUiDemo/Guide';
 import * as I from '../LiveUiDemo/icons';
+import {ARTIST, artistFor} from '../LiveUiDemo/data';
 import {themeVars} from '../LiveUiDemo/themeVars';
 // The success checkmark, shared with the other demos.
 import loginStyles from '../LiveLoginDemo/styles.module.css';
@@ -34,8 +35,7 @@ const SUCCESS_MS = 1600;
 /** Fade from the checkmark back to a fresh demo; matches the login demo's styles.successOut. */
 const FADE_MS = 400;
 
-/** Who submitted everything in this demo, and whose avatar is in the header. */
-const ARTIST = 'Joe Letteri';
+/** Whose avatar is in the header, and who submitted any version the UI demo doesn't have. */
 const INITIALS = ARTIST.split(' ')
   .map((n) => n[0])
   .join('')
@@ -261,7 +261,7 @@ export default function MenusDemo() {
                   <div key={version.id}>
                     <VersionCard
                       version={version}
-                      artistName={ARTIST}
+                      artistName={artistFor(version.name)}
                       thumbnailUrl={
                         thumbnailFor(version.name) && `${siteBase}${thumbnailFor(version.name)}`
                       }

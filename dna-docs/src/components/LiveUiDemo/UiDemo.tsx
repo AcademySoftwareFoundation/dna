@@ -38,11 +38,15 @@ const SUCCESS_MS = 1600;
 /** Fade from the checkmark back to a fresh demo; matches the login demo's styles.successOut. */
 const FADE_MS = 400;
 
-const INITIALS = ARTIST.split(' ')
-  .map((n) => n[0])
-  .join('')
-  .toUpperCase()
-  .slice(0, 2);
+const initials = (name: string) =>
+  name
+    .split(' ')
+    .map((n) => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+/** The signed-in user's avatar, top right. */
+const INITIALS = initials(ARTIST);
 
 
 // Browser-only: loaded by ./index.tsx inside <BrowserOnly>. With
@@ -291,8 +295,8 @@ export default function UiDemo({interactive = true}: {interactive?: boolean}) {
                             {v.shot}_{v.version}
                           </span>
                           <span className={styles.artistRow}>
-                            <Avatar fallback={INITIALS} size="1" radius="full" variant="solid" color="indigo" />
-                            {ARTIST}
+                            <Avatar fallback={initials(v.artist)} size="1" radius="full" variant="solid" color="indigo" />
+                            {v.artist}
                           </span>
                         </span>
                       </button>
@@ -361,8 +365,8 @@ export default function UiDemo({interactive = true}: {interactive?: boolean}) {
                   <div className={styles.metaRow}>
                     <span className={styles.metaLabel}>Submitted by:</span>
                     <span className={styles.metaValue}>
-                      <Avatar fallback={INITIALS} size="1" radius="full" variant="solid" color="indigo" />
-                      {ARTIST}
+                      <Avatar fallback={initials(version.artist)} size="1" radius="full" variant="solid" color="indigo" />
+                      {version.artist}
                     </span>
                   </div>
                   <div className={styles.metaRow}>

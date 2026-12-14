@@ -40,7 +40,7 @@ type PlayerSyncPictureProps = {
   playerName?: string;
 };
 
-const ARTIST = 'Ken Ralston';
+const ARTIST = 'Ken';
 const INITIALS = 'KR';
 
 /** Today's review, in the player's source list and DNA's sidebar alike. */
