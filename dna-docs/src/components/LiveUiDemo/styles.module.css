@@ -735,3 +735,10 @@
   color: var(--c-text-muted);
   text-align: center;
 }
+
+/* License credit for the thumbnails, under the caption. */
+.credit {
+  display: block;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}

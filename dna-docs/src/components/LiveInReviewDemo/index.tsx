@@ -4,6 +4,7 @@ import clsx from 'clsx';
 // Figure, badge and caption styling shared with the other demos.
 import loginStyles from '../LiveLoginDemo/styles.module.css';
 import uiStyles from '../LiveUiDemo/styles.module.css';
+import {IMAGE_CREDIT} from '../LiveUiDemo/data';
 import styles from './styles.module.css';
 
 // Split out: Radix, styled-components and the app's VersionCard only
@@ -31,7 +32,10 @@ export default function LiveInReviewDemo({caption}: {caption?: ReactNode}): Reac
           )}
         </BrowserOnly>
       </div>
-      {caption && <figcaption className={loginStyles.caption}>{caption}</figcaption>}
+      <figcaption className={loginStyles.caption}>
+        {caption}
+        <span className={uiStyles.credit}>{IMAGE_CREDIT}</span>
+      </figcaption>
     </figure>
   );
 }

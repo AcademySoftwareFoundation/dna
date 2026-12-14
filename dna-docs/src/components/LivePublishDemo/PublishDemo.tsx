@@ -21,20 +21,20 @@ import styles from './styles.module.css';
 
 const VERSION_NAME = 'TST_010_0020_anim_v060';
 /** Who wrote the note: the dialog titles it "<name>'s Note". */
-const NOTE_OWNER = 'Dennis Muren';
+const NOTE_OWNER = 'Dennis';
 
 /** The review it's from: evals/20260620/dataset/transcripts. */
 const TRANSCRIPT = TRANSCRIPTS.find((t) => t.shot === 'TST_010_0020') ?? TRANSCRIPTS[0];
 const SPEAKERS = new Set(TRANSCRIPT.lines.map((l) => l.speaker)).size;
 
 /** A shot the note mentions but doesn't link, for Note QC to catch; Fix links it. */
-const MENTIONED_SHOT = 'TST_010_0030';
+const MENTIONED_SHOT = 'TST_010_0010';
 
-/** The note (evals/20260620/dataset/notes/TST_010_0020_ref.txt), plus a mention of that shot. */
+/** The note (edited from evals/20260620/dataset/notes/TST_010_0020_ref.txt), plus a mention of that shot. */
 const NOTE_LINES = [
-  'Visibility of surroundings is good. Want to read items in room, but not see where room ends.',
-  'Digi-doubles are looking static. Need movement. Have them walk into their current position.',
-  `Lose highlights on top of throne, should look like alien material, not reflective. Match the throne in ${MENTIONED_SHOT}.`,
+  'Candlelit surroundings are good. Want to read the candles and shelves, but not see the back wall.',
+  'Rifle handling is looking stiff. Need movement. Have him shift his weight as he lifts it.',
+  `Lose the spec on the jacket, should read as worn leather, not wet. Match the jacket in ${MENTIONED_SHOT}.`,
 ];
 
 /** The project's version statuses, and the version's current one. */

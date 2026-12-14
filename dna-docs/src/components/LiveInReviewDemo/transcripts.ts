@@ -1,4 +1,5 @@
-// The review transcripts from evals/20260620/dataset/transcripts, streamed
+// The review transcripts from evals/20260620/dataset/transcripts (TST_010_0010-0040
+// edited to match their stills from Charge), streamed
 // by the in-review demo's transcript feed. Cycled in this order, one per
 // version that's set in review.
 
@@ -34,11 +35,11 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Dennis',
-        text: 'Okay, well to start, this is looking a little blown out. I like how far the sails have come along, the sim is looking really good, but let\'s go ahead and knock the sky down a few stops and bring in a bit more detail. That would be good.',
+        text: 'Okay, well to start, this is looking a little dark. I like how far the robot has come along, the face detail is looking really good, but let\'s go ahead and lift the whole thing a stop and bring in a bit more detail in the shadows. That would be good.',
       },
       {
         speaker: 'Ken',
-        text: 'Ok, sounds good Dennis, is there anything you\'d like us to do with the flare? Keep it? Nix it?',
+        text: 'Ok, sounds good Dennis, is there anything you\'d like us to do with the chest light? Keep the bloom? Nix it?',
       },
       {
         speaker: 'John',
@@ -46,11 +47,11 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Dennis',
-        text: 'Nope yeah, I think we can lose it. It\'s drawing the eye and I\'m really trying to focus on the sails here.',
+        text: 'Nope yeah, I think we can tighten it up. It\'s drawing the eye and I\'m really trying to focus on the robot\'s face here.',
       },
       {
         speaker: 'Phil',
-        text: 'Mountains good? Happy with the scenery?',
+        text: 'Chair good? Happy with the set dressing?',
       },
       {
         speaker: 'Dennis',
@@ -66,7 +67,7 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Dennis',
-        text: 'Oh wait, sorry, let\'s also just get a little bit more sand dust kicking up down around screen right. Would like a little more movement on the desert there.',
+        text: 'Oh wait, sorry, let\'s also just get a little bit of warm practical light coming in from screen right. Would like a little more flicker on his face there.',
       },
       {
         speaker: 'Ken',
@@ -74,7 +75,7 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Dennis',
-        text: 'Something to show the air isn\'t still, give the Carryall something to fly on.',
+        text: 'Something to show there\'s a fire in the room, give his face something to catch.',
       },
       {
         speaker: 'Ken',
@@ -91,7 +92,7 @@ export const TRANSCRIPTS: Transcript[] = [
     lines: [
       {
         speaker: 'Ken',
-        text: 'This guy\'s still a bit of a WIP.',
+        text: 'This one\'s still a bit of a WIP.',
       },
       {
         speaker: 'Phil',
@@ -99,11 +100,11 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'John',
-        text: 'It\'s a bit more than a first pass, but we wanted to gauge feelings about the visibility of the surroundings.',
+        text: 'It\'s a bit more than a first pass, but we wanted to gauge feelings about how much of the room we see around the candles.',
       },
       {
         speaker: 'Dennis',
-        text: 'Yeah, reading the submission notes here, I think we\'re looking good. We want there to be visibility, so we know there\'s stuff around there, but want to hold onto that infinity feeling. Don\'t want to see the edges of the room at all.',
+        text: 'Yeah, reading the submission notes here, I think we\'re looking good. We want to read the candles and the shelves, so we know there\'s stuff around him, but want to hold onto that cave feeling. Don\'t want to see the back wall at all.',
       },
       {
         speaker: 'Ken',
@@ -111,7 +112,7 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Dennis',
-        text: 'I think you\'re on the right track, I had some other things I wanted to address though. The two digi\'s are looking a little static. If we can get just a little bit of movement. Let\'s have them walk into their current position.',
+        text: 'I think you\'re on the right track, I had some other things I wanted to address though. The way he\'s handling the rifle is looking a little stiff. If we can get just a little bit of movement. Let\'s have him shift his weight as he lifts it.',
       },
       {
         speaker: 'Phil',
@@ -123,7 +124,7 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Dennis',
-        text: 'Also, I think we can lose the highlights on the top of the throne. Should look almost like an alien material, where all light gets lost.',
+        text: 'Also, I think we can lose the spec on his jacket. Should read as old worn leather, not like it\'s wet.',
       },
       {
         speaker: 'Ken',
@@ -136,7 +137,7 @@ export const TRANSCRIPTS: Transcript[] = [
     lines: [
       {
         speaker: 'Dennis',
-        text: 'Okay so here, we need to kill this middle tree. That\'s bumping with George.',
+        text: 'Okay so here, we need to kill this post in the foreground. That\'s bumping with the structure.',
       },
       {
         speaker: 'Ken',
@@ -144,7 +145,7 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Dennis',
-        text: 'No that\'s gotta go, need to be able to read the prisoners.',
+        text: 'No that\'s gotta go, need to be able to read the window lights.',
       },
       {
         speaker: 'Ken',
@@ -152,19 +153,19 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Dennis',
-        text: 'We\'re also going to want to lose the smoke a bit, they like the brightness of the fire, but it\'s the bloom that\'s a bit much.',
+        text: 'We\'re also going to want to lose the haze a bit, they like the mood of it, but the structure is getting lost back there.',
       },
       {
         speaker: 'Ken',
-        text: 'Okay. How are we feeling about the ones in the back there?',
+        text: 'Okay. How are we feeling about the mountains in the back there?',
       },
       {
         speaker: 'Dennis',
-        text: 'Fine, it\'s really just the foreground trees, and wanting to read what\'s going on on the ground.',
+        text: 'Fine, it\'s really just the foreground post, and wanting to read what\'s going on on the structure.',
       },
       {
         speaker: 'Phil',
-        text: 'This guard here on the left at the end, I know we had a few conversations about his helmet. Are we happy with what we\'re looking at now?',
+        text: 'This hut here on the left, I know we had a few conversations about the roof. Are we happy with what we\'re looking at now?',
       },
       {
         speaker: 'Dennis',
@@ -185,11 +186,11 @@ export const TRANSCRIPTS: Transcript[] = [
     lines: [
       {
         speaker: 'Ken',
-        text: 'Harvester shadow...',
+        text: 'Hangar lighting...',
       },
       {
         speaker: 'Dennis',
-        text: 'Yep, that\'s looking fine, they want to rack focus now to the Ornothopter.',
+        text: 'Yep, that\'s looking fine, they want to push in now down the walkway.',
       },
       {
         speaker: 'Ken',
@@ -197,7 +198,7 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Dennis',
-        text: 'Not immediately, so, um, leave a little room for it to come into frame, and just as it crosses in front of the harvester, that\'s when we want to make the switch.',
+        text: 'Not immediately, so, um, hold on the wide for a beat, and then a slow push that ends on the rack at the far end.',
       },
       {
         speaker: 'Ken',
@@ -205,11 +206,11 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'Phil',
-        text: 'Dennis, are we liking the movement? We had talked about the blades.',
+        text: 'Dennis, are we liking the floor? We had talked about the grime.',
       },
       {
         speaker: 'Dennis',
-        text: 'Yep, blades looking much better, like the trajectory here. Let\'s do the rack, and we should be able to put this one to bed.',
+        text: 'Yep, floor looking much better, like the scuffs here. Let\'s do the push, and bring the overhead lights down half a stop, and we should be able to put this one to bed.',
       },
       {
         speaker: 'Ken',
@@ -221,11 +222,11 @@ export const TRANSCRIPTS: Transcript[] = [
       },
       {
         speaker: 'John',
-        text: 'Dennis, just briefly, on the rack there, are we thinking a quick pull? What are we looking for there?',
+        text: 'Dennis, just briefly, on the push there, are we thinking a quick move? What are we looking for there?',
       },
       {
         speaker: 'Dennis',
-        text: 'No more than 10 frames I\'ve been told, they are looking for it to be quick, it out paces the shot, but it\'s what they\'re looking for.',
+        text: 'No, slow, the whole length of the shot I\'ve been told, they are looking for it to creep in, it\'s a bit long, but it\'s what they\'re looking for.',
       },
       {
         speaker: 'John',

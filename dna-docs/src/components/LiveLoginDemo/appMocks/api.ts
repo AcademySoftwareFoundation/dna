@@ -9,7 +9,7 @@ import {demoSessionPlaylistIds} from './useSessions';
 
 export const PROJECTS = [
   {type: 'Project' as const, id: '101', name: 'Hyperspace'},
-  {type: 'Project' as const, id: '102', name: 'Demo Dune'},
+  {type: 'Project' as const, id: '102', name: 'Charge'},
 ];
 
 const PLAYLISTS: Record<string, {id: string; code: string}[]> = {

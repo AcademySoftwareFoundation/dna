@@ -29,7 +29,7 @@ import {
   type DemoMeetingMode,
 } from '../LiveLoginDemo/appMocks/transcription';
 import {TranscriptFeed, type RenameStage} from '../LiveInReviewDemo/TranscriptFeed';
-import {ARTIST} from '../LiveUiDemo/data';
+import {artistFor} from '../LiveUiDemo/data';
 import {Guide, type GuideStep, type Side} from '../LiveUiDemo/Guide';
 import * as I from '../LiveUiDemo/icons';
 import {themeVars} from '../LiveUiDemo/themeVars';
@@ -506,7 +506,7 @@ function Session({
             <VersionCard
               key={v.id}
               version={v}
-              artistName={ARTIST}
+              artistName={artistFor(v.name)}
               thumbnailUrl={thumbnailFor(v.name) && `${siteBase}${thumbnailFor(v.name)}`}
               selected={i === 0}
               inReview={i === 0}

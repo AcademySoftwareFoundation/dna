@@ -4,6 +4,7 @@ import clsx from 'clsx';
 // Figure, badge and caption styling shared with the login demo.
 import loginStyles from '../LiveLoginDemo/styles.module.css';
 import styles from './styles.module.css';
+import {IMAGE_CREDIT} from './data';
 
 // Split out like the login demo: Radix and the app theme only download when
 // a demo renders.
@@ -29,7 +30,10 @@ export default function LiveUiDemo({caption}: {caption?: ReactNode}): ReactNode 
           )}
         </BrowserOnly>
       </div>
-      {caption && <figcaption className={loginStyles.caption}>{caption}</figcaption>}
+      <figcaption className={loginStyles.caption}>
+        {caption}
+        <span className={styles.credit}>{IMAGE_CREDIT}</span>
+      </figcaption>
     </figure>
   );
 }

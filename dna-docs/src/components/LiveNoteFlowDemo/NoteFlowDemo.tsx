@@ -34,7 +34,7 @@ import {
 import styles from './styles.module.css';
 
 /**
- * The body of the TST_010_0010 review (evals/20260620/dataset/transcripts):
+ * The body of the TST_010_0010 review (edited from evals/20260620/dataset/transcripts):
  * from the first real note to the last, without the hellos and goodbyes.
  */
 const SHOT = 'TST_010_0010';
@@ -53,7 +53,7 @@ const LINES = (() => {
 /**
  * What the reviewer types while the review is going on, each started when
  * the transcript line beginning with `after` has been said. They miss two
- * things on purpose: losing the flare, and the extra sand dust.
+ * things on purpose: tightening the chest light, and the warm practical.
  */
 interface TypedLine extends TypedText {
   after: string;
@@ -61,19 +61,19 @@ interface TypedLine extends TypedText {
 const TYPED: TypedLine[] = [
   {
     after: 'Okay, well to start',
-    text: 'Sky is blown out. Knock it down a few stops, bring in more detail.',
-    typo: {word: 'stops', wrong: 'stpos'},
+    text: 'Shot is too dark. Lift it a stop, bring in more detail in the shadows.',
+    typo: {word: 'shadows', wrong: 'shadwos'},
   },
-  {after: 'Yep, all good there', text: 'Mountains and scenery are good.'},
+  {after: 'Yep, all good there', text: 'Chair and set dressing are good.'},
 ];
 
 /**
  * The AI's suggestion. The draft already has the two notes above, so it
  * only adds what they left out, as the app does when a draft has content.
  */
-const AI_NOTE = `- Lose the lens flare. It's drawing the eye away from the sails.
-- Add more sand dust kicking up screen right, to show the air isn't still.
-- Sail sim is looking really good.`;
+const AI_NOTE = `- Tighten up the chest light glow. It's drawing the eye away from the robot's face.
+- Add warm, flickering practical light from screen right, to show there's a fire in the room.
+- Robot face detail is looking really good.`;
 
 /**
  * How the reviewer tidies the inserted note, in order. Each edit clicks just
@@ -81,8 +81,8 @@ const AI_NOTE = `- Lose the lens flare. It's drawing the eye away from the sails
  * `type`.
  */
 const REFINEMENTS: {after: string; remove: number; type: string}[] = [
-  // "Lose the lens flare." -> "Lose the flare."
-  {after: 'Lose the lens ', remove: 'lens '.length, type: ''},
+  // "Tighten up the chest light glow." -> "Tighten the chest light glow."
+  {after: 'Tighten up ', remove: 'up '.length, type: ''},
   // "...is looking really good." -> "...is looking great."
   {after: 'looking really good', remove: 'really good'.length, type: 'great'},
 ];

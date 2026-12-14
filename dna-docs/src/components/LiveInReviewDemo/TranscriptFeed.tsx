@@ -42,9 +42,10 @@ const timeNow = () => new Date().toLocaleTimeString([], {hour: '2-digit', minute
 
 /**
  * The app's Transcript tab, live. Streams one of the eval transcripts word
- * by word to whichever version is in review. When in-review moves, the
- * current sentence finishes first, then the list clears and the next
- * transcript in the cycle streams to the new version; a transcript that runs
+ * by word to whichever version is in review: that version's own shot's
+ * review, or the next in the cycle if it has none. When in-review moves, the
+ * current sentence finishes first, then the list clears and the new
+ * version's transcript streams; a transcript that runs
  * out just stops until the next switch. Idle while nothing is in review, or
  * while `active` is off (demo off screen, or showing its checkmark).
  *
@@ -126,8 +127,11 @@ export function TranscriptFeed({
     if (!active) return;
     let timer: ReturnType<typeof setTimeout>;
 
-    const start = (name: string) => {
-      const transcript = nextTranscriptRef.current;
+    const start = (name: string, rollOn = false) => {
+      // The version's own shot's review if there is one (unless rolling on
+      // after it ran out), else the next in the cycle.
+      const own = rollOn ? -1 : TRANSCRIPTS.findIndex((t) => name.startsWith(`${t.shot}_`));
+      const transcript = own === -1 ? nextTranscriptRef.current : own;
       nextTranscriptRef.current = (transcript + 1) % TRANSCRIPTS.length;
       cursorRef.current = {transcript, line: 0, word: 0};
       lastWordRef.current = '';
@@ -159,7 +163,7 @@ export function TranscriptFeed({
         if (loop && streamingTo !== null) {
           // A beat at the end, then the next transcript to the same version.
           timer = setTimeout(() => {
-            start(streamingTo);
+            start(streamingTo, true);
             timer = setTimeout(tick, WORD_MS);
           }, SENTENCE_MS * 2);
           return;
