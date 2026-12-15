@@ -11,7 +11,6 @@ and closes.
 """
 
 import asyncio
-import json
 import logging
 import os
 import time
@@ -22,11 +21,11 @@ from typing import Any
 from urllib.parse import urlencode
 
 import numpy as np
-import websockets
 
 from dna.transcription_providers.transcription_provider_base import (
     AudioStream,
     AudioStreamError,
+    ProviderWebSocket,
     RelabelCallback,
     StatusCallback,
     TranscriptCallback,
@@ -116,7 +115,7 @@ class WhisperLiveKitStream(AudioStream):
         self._on_transcript = on_transcript
         self._on_status = on_status
         self._on_relabel = on_relabel
-        self._connect = connect or websockets.connect
+        self._connect = connect
         # ``None`` marks the end of the audio.
         self._queue: asyncio.Queue[bytes | None] = asyncio.Queue(
             maxsize=MAX_QUEUED_CHUNKS
@@ -126,7 +125,6 @@ class WhisperLiveKitStream(AudioStream):
         self._stopping = False
         self._streaming = False
         self._mapper: LineMapper | None = None
-        self._connections = 0
         # The in-progress text last sent on, so a frame that only revises
         # stored lines does not resend it.
         self._shown: list[tuple[str, str, str]] = []
@@ -210,42 +208,35 @@ class WhisperLiveKitStream(AudioStream):
         return False
 
     async def _run(self) -> None:
-        attempt = 0
-        while True:
-            connected_at = time.monotonic()
-            try:
-                await self._run_connection()
-                reason = "The transcription server closed the connection."
-            except AudioStreamError as e:
-                # The server said no; retrying at once will not change that.
-                if not self._fail_start(e):
-                    await self._on_status({"type": "error", "error": str(e)})
-                return
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:
-                logger.warning(
-                    "WhisperLiveKit connection for session %s failed: %s",
-                    self.session_id,
-                    e,
-                )
-                reason = "Could not reach the transcription server."
+        headers = None
+        if self.config.api_token:
+            headers = {"Authorization": f"Bearer {self.config.api_token}"}
+        socket = ProviderWebSocket(
+            self._url(),
+            headers,
+            self._connect,
+            RECONNECT_DELAYS_SECONDS,
+            HEALTHY_CONNECTION_SECONDS,
+        )
+        try:
+            await socket.run(self._session, self._dropped, fatal=(AudioStreamError,))
+        except AudioStreamError as e:
+            # The server said no; retrying at once will not change that.
+            if not self._fail_start(e):
+                await self._on_status({"type": "error", "error": str(e)})
 
-            await self._flush()
-            if self._stopping:
-                return
-            # Never retry the very first connection: Start should fail fast
-            # with a clear message when the server is not running.
-            if self._fail_start(AudioStreamError(reason)):
-                return
-            if time.monotonic() - connected_at >= HEALTHY_CONNECTION_SECONDS:
-                attempt = 0
-            if attempt >= len(RECONNECT_DELAYS_SECONDS):
-                await self._on_status({"type": "error", "error": reason})
-                return
+    async def _dropped(self, reason: str, retrying: bool) -> bool:
+        """A connection ended. False once there is nothing to reconnect for."""
+        await self._flush()
+        # Never retry the very first connection: Start should fail fast
+        # with a clear message when the server is not running.
+        if self._stopping or self._fail_start(AudioStreamError(reason)):
+            return False
+        if retrying:
             await self._on_status({"type": "transcriber", "status": "reconnecting"})
-            await asyncio.sleep(RECONNECT_DELAYS_SECONDS[attempt])
-            attempt += 1
+        else:
+            await self._on_status({"type": "error", "error": reason})
+        return retrying
 
     def _url(self) -> str:
         params: dict[str, str] = {}
@@ -263,39 +254,28 @@ class WhisperLiveKitStream(AudioStream):
         separator = "&" if "?" in self.config.url else "?"
         return f"{self.config.url}{separator}{urlencode(params)}"
 
-    async def _run_connection(self) -> None:
+    async def _session(self, ws: ProviderWebSocket) -> None:
         # Unique per connection: segment ids are namespaced by it, and line
         # times restart from zero on every reconnect.
-        self._connections += 1
-        uid = f"dna-{self.session_id}-{int(time.time() * 1000)}-{self._connections}"
-        kwargs: dict[str, Any] = {"max_size": None}
-        if self.config.api_token:
-            kwargs["extra_headers"] = {
-                "Authorization": f"Bearer {self.config.api_token}"
-            }
-        ws = await self._connect(self._url(), **kwargs)
+        uid = f"dna-{self.session_id}-{int(time.time() * 1000)}-{ws.connections}"
+        server_ready = asyncio.Event()
+        receiver = asyncio.create_task(self._receive(ws, server_ready))
+        sender = asyncio.create_task(self._send(ws, uid, server_ready))
         try:
-            server_ready = asyncio.Event()
-            receiver = asyncio.create_task(self._receive(ws, server_ready))
-            sender = asyncio.create_task(self._send(ws, uid, server_ready))
-            try:
-                done, _ = await asyncio.wait(
-                    {receiver, sender}, return_when=asyncio.FIRST_COMPLETED
-                )
-                for task in done:
-                    task.result()
-            finally:
-                self._streaming = False
-                for task in (receiver, sender):
-                    task.cancel()
-                await asyncio.gather(receiver, sender, return_exceptions=True)
+            done, _ = await asyncio.wait(
+                {receiver, sender}, return_when=asyncio.FIRST_COMPLETED
+            )
+            for task in done:
+                task.result()
         finally:
-            try:
-                await ws.close()
-            except Exception:
-                pass
+            self._streaming = False
+            for task in (receiver, sender):
+                task.cancel()
+            await asyncio.gather(receiver, sender, return_exceptions=True)
 
-    async def _send(self, ws: Any, uid: str, server_ready: asyncio.Event) -> None:
+    async def _send(
+        self, ws: ProviderWebSocket, uid: str, server_ready: asyncio.Event
+    ) -> None:
         await server_ready.wait()
         while True:
             chunk = await self._queue.get()
@@ -311,15 +291,10 @@ class WhisperLiveKitStream(AudioStream):
                 )
             await ws.send(float32_to_s16le(chunk))
 
-    async def _receive(self, ws: Any, server_ready: asyncio.Event) -> None:
-        async for raw in ws:
-            try:
-                message = json.loads(raw)
-            except (TypeError, ValueError):
-                continue
-            if not isinstance(message, dict):
-                continue
-
+    async def _receive(
+        self, ws: ProviderWebSocket, server_ready: asyncio.Event
+    ) -> None:
+        async for message in ws.messages():
             kind = message.get("type")
             if kind == "error" or message.get("status") == "error":
                 raise AudioStreamError(

@@ -3,10 +3,16 @@
 Abstract base class for transcription providers and factory function.
 """
 
+import asyncio
+import json
+import logging
 import os
-from collections.abc import Awaitable
+import time
+from collections.abc import AsyncIterator, Awaitable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Callable, Coroutine, Optional
+
+import websockets
 
 from dna.models.stored_segment import StoredSegment
 from dna.models.transcription import (
@@ -23,6 +29,8 @@ if TYPE_CHECKING:
         Platform,
         Transcript,
     )
+
+logger = logging.getLogger(__name__)
 
 # Fields that exist on a stored segment only while it carries a user edit.
 _SEGMENT_EDIT_FIELDS = ("original", "edited_at", "edited_by")
@@ -67,6 +75,110 @@ class AudioStream:
     async def stop(self) -> None:
         """Finish, delivering whatever was said up to this point."""
         raise NotImplementedError()
+
+
+# Why a provider's WebSocket stopped; safe to show a user.
+SERVER_CLOSED = "The transcription server closed the connection."
+SERVER_UNREACHABLE = "Could not reach the transcription server."
+
+
+class ProviderWebSocket:
+    """A provider's JSON WebSocket: connect, receive, reconnect and close.
+
+    Shared by every provider that talks to its transcriber over a socket, so
+    each one only writes what it sends and what it does with a message.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        headers: Optional[dict[str, str]] = None,
+        connect: Optional[Callable[..., Awaitable[Any]]] = None,
+        delays: tuple[float, ...] = (0.5, 2.0, 5.0),
+        healthy_seconds: float = 30.0,
+    ) -> None:
+        self.url = url
+        self.headers = headers
+        # Waits between reconnect attempts. A connection that lasted
+        # ``healthy_seconds`` gets the full set again when it later drops.
+        self.delays = delays
+        self.healthy_seconds = healthy_seconds
+        # How many connections have been opened, this one included.
+        self.connections = 0
+        self._connect = connect
+        self._ws: Any = None
+
+    @property
+    def is_open(self) -> bool:
+        return self._ws is not None
+
+    async def open(self) -> None:
+        kwargs: dict[str, Any] = {"max_size": None}
+        if self.headers:
+            kwargs["extra_headers"] = self.headers
+        self._ws = await (self._connect or websockets.connect)(self.url, **kwargs)
+        self.connections += 1
+
+    async def send(self, data: str | bytes) -> None:
+        await self._ws.send(data)
+
+    async def messages(self) -> AsyncIterator[dict[str, Any]]:
+        """The server's JSON object messages; anything else is skipped."""
+        async for raw in self._ws:
+            try:
+                message = json.loads(raw)
+            except (TypeError, ValueError):
+                logger.debug("Skipping a WebSocket message that is not JSON")
+                continue
+            if isinstance(message, dict):
+                yield message
+
+    async def close(self) -> None:
+        ws, self._ws = self._ws, None
+        if ws is not None:
+            try:
+                await ws.close()
+            except Exception:
+                pass
+
+    async def run(
+        self,
+        session: Callable[["ProviderWebSocket"], Awaitable[None]],
+        on_drop: Callable[[str, bool], Awaitable[bool]],
+        fatal: tuple[type[BaseException], ...] = (),
+    ) -> None:
+        """Keep a connection open, reconnecting with backoff when it drops.
+
+        ``session(socket)`` runs once per connection and returns or raises
+        when it ends. ``on_drop(reason, retrying)`` is then told why, and
+        whether another attempt is left; returning False stops here. An
+        exception in ``fatal`` is the server refusing, so it is raised
+        rather than retried.
+        """
+        attempt = 0
+        while True:
+            connected_at = time.monotonic()
+            try:
+                if not self.is_open:
+                    await self.open()
+                try:
+                    await session(self)
+                finally:
+                    await self.close()
+                reason = SERVER_CLOSED
+            except fatal:
+                raise
+            except Exception as e:
+                logger.warning("Provider WebSocket failed: %s", e)
+                reason = SERVER_UNREACHABLE
+
+            if time.monotonic() - connected_at >= self.healthy_seconds:
+                attempt = 0
+            retrying = attempt < len(self.delays)
+            if not await on_drop(reason, retrying) or not retrying:
+                return
+            await asyncio.sleep(self.delays[attempt])
+            attempt += 1
 
 
 class TranscriptionProviderBase:

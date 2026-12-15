@@ -1,6 +1,11 @@
 # Transcription Pipeline Documentation
 
-This document describes the real-time transcription pipeline that integrates DNA with Vexa for meeting transcription, segment persistence, and event-driven UI updates.
+How DNA transcribes a review in real time. There are two routes:
+
+- **Video conference:** a bot joins the call and Vexa transcribes it, or the DNA browser extension captures the call's tab audio and a WhisperLive service transcribes it.
+- **In-room:** everyone is in one room, the DNA web app records a microphone, and the backend transcribes it with WhisperLiveKit.
+
+Both end the same way: segments stored in MongoDB and events pushed to the UI. Most of this document describes the Vexa route, which came first. The other two have their own sections: [Browser Extension Transcription Route](#browser-extension-transcription-route-alternative-to-vexa) and [Meeting Modes and In-Room Transcription](#meeting-modes-and-in-room-transcription).
 
 ## Table of Contents
 
@@ -18,19 +23,25 @@ This document describes the real-time transcription pipeline that integrates DNA
 12. [Testing](#testing)
 13. [Troubleshooting](#troubleshooting)
 14. [Architecture Decision Records](#architecture-decision-records)
+15. [Publishing to the Production Tracking System](#publishing-to-the-production-tracking-system)
+16. [Browser Extension Transcription Route](#browser-extension-transcription-route-alternative-to-vexa)
+17. [Meeting Modes and In-Room Transcription](#meeting-modes-and-in-room-transcription)
+18. [Writing a Transcription Provider](#writing-a-transcription-provider)
 
 ---
 
 ## Overview
 
-The transcription pipeline enables real-time meeting transcription by:
+This overview, and every section up to the Architecture Decision Records, follows the video-conference route with Vexa. For a microphone in a room, see [In-room data flow](#in-room-data-flow); storing segments, events and pause/resume work the same way there.
 
-1. **Dispatching bots** to join meetings on Google Meet, Microsoft Teams or Zoom
-2. **Receiving real-time transcripts** via WebSocket from the Vexa transcription service
-3. **Persisting segments** to MongoDB with deterministic, hash-based unique IDs
-4. **Broadcasting events** to connected frontend clients via WebSocket
-5. **Supporting pause/resume** of segment storage without stopping the bot
-6. **Recovering gracefully** from backend restarts by resubscribing to active meetings
+What the pipeline does:
+
+1. Sends a bot to join a meeting on Google Meet, Microsoft Teams or Zoom
+2. Receives the transcript from Vexa over a WebSocket as people speak
+3. Stores segments in MongoDB under IDs hashed from their content, so the same moment always gets the same ID
+4. Broadcasts events to connected frontend clients over a WebSocket
+5. Can pause and resume storing segments without the bot leaving the meeting
+6. Resubscribes to active meetings after a backend restart
 
 ```
 ┌─────────────────┐      ┌─────────────────┐      ┌─────────────────┐
@@ -103,7 +114,7 @@ graph TB
 
 ### Layer Interaction Summary
 
-The system is organized into six distinct layers, each with a clear responsibility. Every layer communicates through well-defined interfaces:
+There are six layers. This table shows what each one talks to and how:
 
 | Layer | Component | Communicates With | Protocol |
 |-------|-----------|-------------------|----------|
@@ -123,19 +134,19 @@ The system is organized into six distinct layers, each with a clear responsibili
 The frontend never captures audio directly. It dispatches bots to meetings and receives transcription results via events.
 
 **Key Files:**
-- `frontend/packages/core/src/eventClient.ts` — `DNAEventClient` WebSocket client
-- `frontend/packages/core/src/apiHandler.ts` — REST API client
-- `frontend/packages/core/src/interfaces.ts` — Shared TypeScript types
-- `frontend/packages/app/src/hooks/useTranscription.ts` — Bot lifecycle hook (`sessionId` + optional `playlistId`)
-- `frontend/packages/app/src/transcription/meetingPlatforms.ts` — Per-platform URL parsing and passcode rules
-- `frontend/packages/app/src/hooks/useSegments.ts` — Segment data hook
-- `frontend/packages/app/src/hooks/useDNAEvents.ts` — Event subscription hooks
-- `frontend/packages/app/src/hooks/useSessions.ts` — DNA session queries/mutations
-- `frontend/packages/app/src/hooks/useSessionInReview.ts` — Session in-review mutations + `session.in_review_changed`
-- `frontend/packages/app/src/hooks/usePlaylistMetadata.ts` — Slim playlist metadata (`has_scratch`)
-- `frontend/packages/app/src/components/TranscriptionMenu.tsx` — Bot dispatch/stop UI
-- `frontend/packages/app/src/components/TranscriptPanel.tsx` — Segment display UI
-- `frontend/packages/app/src/contexts/EventContext.tsx` — WebSocket connection provider
+- `frontend/packages/core/src/eventClient.ts`: `DNAEventClient` WebSocket client
+- `frontend/packages/core/src/apiHandler.ts`: REST API client
+- `frontend/packages/core/src/interfaces.ts`: Shared TypeScript types
+- `frontend/packages/app/src/hooks/useTranscription.ts`: Bot lifecycle hook (`sessionId` + optional `playlistId`)
+- `frontend/packages/app/src/transcription/meetingPlatforms.ts`: Per-platform URL parsing and passcode rules
+- `frontend/packages/app/src/hooks/useSegments.ts`: Segment data hook
+- `frontend/packages/app/src/hooks/useDNAEvents.ts`: Event subscription hooks
+- `frontend/packages/app/src/hooks/useSessions.ts`: DNA session queries/mutations
+- `frontend/packages/app/src/hooks/useSessionInReview.ts`: Session in-review mutations + `session.in_review_changed`
+- `frontend/packages/app/src/hooks/usePlaylistMetadata.ts`: Slim playlist metadata (`has_scratch`)
+- `frontend/packages/app/src/components/TranscriptionMenu.tsx`: Bot dispatch/stop UI
+- `frontend/packages/app/src/components/TranscriptPanel.tsx`: Segment display UI
+- `frontend/packages/app/src/contexts/EventContext.tsx`: WebSocket connection provider
 
 **How it works:**
 
@@ -187,7 +198,7 @@ The `/ws` endpoint accepts WebSocket connections, registers them with the `WebSo
 
 ### Layer 3: Service (TranscriptionService)
 
-The central orchestrator for transcription logic. It bridges the Vexa provider with storage and events.
+This is where transcription logic lives. It takes what the Vexa provider sends, stores it, and publishes events.
 
 **Key File:** `backend/src/dna/transcription_service.py`
 
@@ -220,11 +231,11 @@ _meeting_to_session: dict[str, str]          # e.g. {"google_meet:abc-def-ghi": 
 
 ### Layer 4: Transcription Provider (VexaTranscriptionProvider)
 
-An abstraction over the Vexa external service. Handles both REST API calls and the persistent WebSocket connection.
+This layer is whichever provider the meeting mode selects. Described here is the Vexa provider, which handles both REST API calls and the persistent WebSocket connection. The in-room provider, `WhisperLiveKitTranscriptionProvider`, is covered in [In-room data flow](#in-room-data-flow), and [Writing a Transcription Provider](#writing-a-transcription-provider) explains what the two share.
 
 **Key Files:**
-- `backend/src/dna/transcription_providers/transcription_provider_base.py` — Abstract base class
-- `backend/src/dna/transcription_providers/vexa.py` — Vexa implementation
+- `backend/src/dna/transcription_providers/transcription_provider_base.py`: Abstract base class
+- `backend/src/dna/transcription_providers/vexa.py`: Vexa implementation
 
 Zoom bots use Vexa's web-client join path (the default since Vexa v0.10.4), so
 the Vexa deployment needs no Zoom SDK credentials. See `_zoom_join_url()` in
@@ -288,8 +299,8 @@ Vexa uses numeric internal meeting IDs in WebSocket messages, but DNA uses `plat
 Handles all persistence for DNA sessions, slim playlist metadata, and transcript segments.
 
 **Key Files:**
-- `backend/src/dna/storage_providers/storage_provider_base.py` — Abstract base class
-- `backend/src/dna/storage_providers/mongodb.py` — MongoDB implementation
+- `backend/src/dna/storage_providers/storage_provider_base.py`: Abstract base class
+- `backend/src/dna/storage_providers/mongodb.py`: MongoDB implementation
 
 **Collections:**
 
@@ -638,7 +649,7 @@ Emitted when a draft note is updated.
 
 ### Event Interconnections
 
-The following diagram shows how events chain together during a typical transcription session:
+How events chain together during a transcription session:
 
 ```
 Vexa WebSocket Messages          Internal Events              Frontend Events
@@ -685,7 +696,7 @@ meeting.status ──────────────▶ BOT_STATUS_CHANGED 
 
 ### Vexa WebSocket Messages (External)
 
-These are messages received from the external Vexa service, distinct from DNA's internal events:
+These messages come from Vexa. They are not DNA's own events:
 
 | Vexa Message | DNA Handling | Emitted DNA Events |
 |--------------|--------------|-------------------|
@@ -841,32 +852,31 @@ Segments are uniquely identified by a deterministic hash:
 segment_id = SHA256(f"{playlist_id}:{version_id}:{absolute_start_time}")[:16]
 ```
 
-**Important:** Speaker is intentionally **excluded** from the hash key. Vexa's mutable transcription can reassign speakers as it refines the transcript. Using only the start time ensures updates to the same temporal moment are treated as updates rather than new segments.
+The speaker is left out of the hash on purpose. Vexa can reassign speakers as it refines the transcript, and a hash of only the start time means a change to the same moment updates the existing segment. As a result:
 
-This ensures:
-- **Idempotent upserts:** The same audio moment always produces the same `segment_id`
-- **Speaker reassignment:** If Vexa changes the speaker for a moment, the segment is updated, not duplicated
-- **No coordination needed:** No sequence counters or distributed ID generation required
+- The same moment of audio always produces the same `segment_id`, so upserts are idempotent
+- If Vexa changes the speaker for a moment, the segment is updated, not duplicated
+- There are no sequence counters or shared ID generators to coordinate
 
 ---
 
 ## Pause and Resume
 
-The pipeline supports pausing and resuming segment storage without stopping the bot. The bot stays in the meeting and continues receiving transcripts; only the *persistence* of segments is paused.
+The pipeline supports pausing and resuming segment storage without stopping the bot. The bot stays in the meeting and keeps receiving transcripts. DNA just stops storing them.
 
 ### How Pause Works
 
 1. The frontend updates the DNA session via `PUT /sessions/{session_id}/transcription` with `transcription_paused: true`
 2. `TranscriptionService.on_transcription_updated()` checks `session.transcription_paused` on every incoming batch
 3. When paused, the method returns immediately without processing or storing any segments
-4. The bot continues to receive `transcript.mutable` messages from Vexa (they are simply discarded)
+4. The bot still receives `transcript.mutable` messages from Vexa, and they are discarded
 
 ### How Resume Works
 
 1. The frontend updates the DNA session with `transcription_paused: false` and the backend sets `transcription_resumed_at` to the current UTC time
 2. On the next `transcript.mutable` batch, the pause check passes
-3. However, a **resume timestamp filter** is applied: any segment whose `absolute_start_time` is before `transcription_resumed_at` is discarded
-4. This prevents "replay" of segments from the paused period, since Vexa may resend older segments in the mutable transcript
+3. Any segment whose `absolute_start_time` is before `transcription_resumed_at` is still discarded
+4. Vexa may resend older segments in the mutable transcript, and this filter stops the paused period from being replayed
 
 ### Resume Timestamp Filtering
 
@@ -947,6 +957,15 @@ The `vexa_meeting_id → platform:native_id` mapping is critical for routing tra
 1. DNA session `vexa_meeting_id` stored in MongoDB
 2. Vexa bot status response (fallback: `meeting_id` or `id` field)
 3. At runtime: `subscribed` confirmation and `meeting.status` messages
+
+### Vexa WebSocket Drops
+
+If the backend's socket to Vexa drops while it is running, the provider
+reconnects after 0.5, 2 and 5 seconds and subscribes the new connection to
+the meetings the old one had. If every attempt fails it stops; the next
+`subscribe_to_meeting()` call opens a new socket and restores the earlier
+subscriptions with it. See
+[Writing a Transcription Provider](#writing-a-transcription-provider).
 
 ---
 
@@ -1222,7 +1241,7 @@ The Vexa WebSocket URL is derived from `VEXA_API_URL` automatically (`https://` 
 
 ## Testing
 
-The transcription pipeline has comprehensive test coverage across services, providers, and WebSocket handling.
+Tests cover the service, the providers and the WebSocket handling.
 
 ```bash
 # Run all backend tests
@@ -1233,6 +1252,9 @@ pytest tests/test_transcription_service.py -v
 
 # Run Vexa provider tests
 pytest tests/providers/test_vexa_provider.py -v
+
+# Run in-room (WhisperLiveKit) tests
+pytest tests/test_whisperlivekit_provider.py tests/test_in_room_audio_endpoint.py tests/test_in_room_hotwords.py tests/test_meeting_mode.py -v
 ```
 
 ### Test Categories
@@ -1246,6 +1268,11 @@ pytest tests/providers/test_vexa_provider.py -v
 | `TestSegmentIdGeneration` | `test_transcription_service.py` | 5 | Deterministic ID generation, collision avoidance |
 | `TestTranscriptionServiceLifecycle` | `test_transcription_service.py` | — | Initialization and cleanup |
 | `TestVexaTranscriptionProvider` | `test_vexa_provider.py` | — | Provider initialization, dispatch, status, transcript retrieval |
+| `TestProviderWebSocket` | `test_transcription_provider_base.py` | — | The WebSocket helper both providers use: JSON messages, reconnecting, giving up |
+| `TestWhisperLiveKitStream`, `TestLineMapper` | `test_whisperlivekit_provider.py` | — | In-room: the WhisperLiveKit connection, reconnects, and mapping its lines to segments |
+| In-room endpoint | `test_in_room_audio_endpoint.py` | — | In-room: the audio socket, recordings that outlive a dropped connection, errors shown to the user |
+| In-room hotwords | `test_in_room_hotwords.py` | — | In-room: glossary terms sent to the transcriber |
+| Meeting mode | `test_meeting_mode.py` | — | Which mode and provider a session uses |
 
 ---
 
@@ -1294,7 +1321,7 @@ pytest tests/providers/test_vexa_provider.py -v
 
 ### Debug Logging
 
-Enable debug logging for detailed transcript processing:
+Turn on debug logging to see each transcript batch being processed:
 
 ```python
 import logging
@@ -1309,13 +1336,13 @@ logging.getLogger("dna.events.event_publisher").setLevel(logging.DEBUG)
 
 ### ADR-001: Segment ID Generation (Speaker Excluded)
 
-**Decision:** Use `SHA256(playlist_id:version_id:absolute_start_time)[:16]` — speaker is intentionally excluded from the hash input.
+**Decision:** Use `SHA256(playlist_id:version_id:absolute_start_time)[:16]`. The speaker is left out of the hash input on purpose.
 
 **Rationale:**
 - Vexa's mutable transcription can reassign speakers as it refines the transcript
 - Including speaker would create duplicate segments when Vexa changes speaker attribution
-- Using only start time ensures that updates to the same temporal moment produce the same `segment_id`, enabling clean upserts
-- No coordination needed between distributed components
+- With only the start time, an update to the same moment produces the same `segment_id`, so it is a plain upsert
+- Nothing has to be coordinated between components
 
 ### ADR-002: Store vexa_meeting_id in MongoDB
 
@@ -1324,17 +1351,17 @@ logging.getLogger("dna.events.event_publisher").setLevel(logging.DEBUG)
 **Rationale:**
 - Required for service recovery after restart
 - The `subscribed` WebSocket response provides the mapping, but it is transient
-- Storing in MongoDB enables the mapping to survive process restarts
+- In MongoDB the mapping survives a process restart
 
 ### ADR-003: Single WebSocket for Event Broadcasting
 
 **Decision:** Use a native FastAPI WebSocket endpoint at `/ws` for real-time event broadcasting with no external message broker.
 
 **Rationale:**
-- Simpler architecture, no operational dependency on Redis/RabbitMQ
-- Direct communication with low latency
-- Sufficient for the current scale (single backend process)
-- Easy to evolve to a message broker if horizontal scaling is needed
+- No Redis or RabbitMQ to run
+- Low latency, since nothing sits between the backend and the browser
+- Enough for the current scale (a single backend process)
+- A message broker can be added later if the backend needs to scale out
 
 ### ADR-004: Pause Without Stopping the Bot
 
@@ -1342,9 +1369,9 @@ logging.getLogger("dna.events.event_publisher").setLevel(logging.DEBUG)
 
 **Rationale:**
 - Stopping and restarting the bot is slow (joining a meeting takes time)
-- The bot remains in the meeting during pause, ready to resume instantly
-- `transcription_resumed_at` prevents replay of stale segments
-- Minimal state changes: only a boolean flag and an optional timestamp
+- The bot stays in the meeting during a pause, so resuming is instant
+- `transcription_resumed_at` stops stale segments being replayed
+- The only state is a boolean flag and an optional timestamp
 
 ---
 
@@ -1743,3 +1770,91 @@ recording. If the backend restarted in the meantime the recording is gone, so
 the browser's reconnect starts a new one and speaker numbering begins again.
 Pressing Stop while disconnected ends it in the browser at once; the backend
 finishes when the grace period runs out.
+
+---
+
+## Writing a Transcription Provider
+
+A provider subclasses `TranscriptionProviderBase`
+(`backend/src/dna/transcription_providers/transcription_provider_base.py`) and
+is returned by `get_transcription_provider()` for its meeting mode. It
+implements only the methods its mode uses:
+
+| Mode | Methods | Example |
+|------|---------|---------|
+| Video conference (a bot joins the call) | `dispatch_bot`, `stop_bot`, `get_bot_status`, `get_transcript`, `subscribe_to_meeting`, `unsubscribe_from_meeting`, `get_active_bots` | `vexa.py` |
+| In-room (DNA is handed microphone audio) | `open_audio_stream`, returning an `AudioStream` | `whisperlivekit/` |
+
+Everything that is not specific to one transcriber lives in the base and
+should be used rather than rewritten: transcript formatting
+(`build_transcript_text`), speaker rename rules (`speaker_rename_update`), the
+default language list, and the WebSocket helper below.
+
+### Talking to a transcriber over a WebSocket: `ProviderWebSocket`
+
+Do not write a connect, receive, reconnect or close loop in a provider.
+`ProviderWebSocket` owns all four:
+
+- `open()` connects, with optional headers. `connections` counts how many
+  connections have been opened.
+- `messages()` yields the server's JSON object messages and skips anything
+  else.
+- `send()` and `close()`; `is_open` says whether there is a connection now.
+- `run(session, on_drop, fatal=())` keeps a connection open. `session(socket)`
+  runs once per connection. When it ends, `on_drop(reason, retrying)` is told
+  why (`SERVER_CLOSED` or `SERVER_UNREACHABLE`, both safe to show a user) and
+  whether another attempt is left; returning `False` stops. Attempts wait
+  `delays` seconds (0.5, 2, 5 by default), and a connection that lasted
+  `healthy_seconds` gets the full set again. An exception listed in `fatal`
+  means the server refused, so it is raised instead of retried.
+
+A provider writes only its `session` (what to send, and what to do with each
+message) and its `on_drop` (what a drop means for it). The two providers show
+the two shapes:
+
+**One shared socket with subscriptions (Vexa).** The provider opens the
+socket on the first `subscribe_to_meeting`, then runs it in a task:
+
+```python
+self._ws = ProviderWebSocket(f"{self.ws_url}?api_key={self.api_key}")
+await self._ws.open()  # a failed first connect raises to the caller
+self._ws_task = asyncio.create_task(
+    self._ws.run(self._ws_session, self._ws_dropped)
+)
+
+async def _ws_session(self, ws):
+    if ws.connections > 1:  # a reconnect: the server forgot our meetings
+        await self._resubscribe(ws)
+    async for data in ws.messages():
+        await self._handle_ws_message(data)
+```
+
+**One socket per audio stream (WhisperLiveKit).** Each `AudioStream` runs its
+own socket for the length of a recording. Its `session` starts a sender (audio
+from a bounded queue) and a receiver (`ws.messages()` mapped to segments), and
+its `on_drop` decides what the user sees:
+
+```python
+async def _dropped(self, reason, retrying):
+    await self._flush()  # keep what was said before the drop
+    if self._stopping or self._fail_start(AudioStreamError(reason)):
+        return False  # stopped, or the very first connect: fail fast
+    await self._on_status(
+        {"type": "transcriber", "status": "reconnecting"}
+        if retrying
+        else {"type": "error", "error": reason}
+    )
+    return retrying
+```
+
+`AudioStreamError` is passed as `fatal`, so a server that answers "no" (wrong
+start flags, an error message) ends the stream at once with that message.
+
+### Testing a provider
+
+Pass a fake `connect` to `ProviderWebSocket` (or to the stream that builds
+it): an async function returning an object with `send`, `close` and async
+iteration. Set `delays` to zeros so reconnect tests do not wait. See
+`FakeServer` in `tests/test_whisperlivekit_provider.py`, `FakeVexaSocket` in
+`tests/providers/test_vexa_provider.py`, and `TestProviderWebSocket` in
+`tests/test_transcription_provider_base.py`.

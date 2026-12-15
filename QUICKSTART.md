@@ -266,6 +266,18 @@ and dashboard instead, run:
 make start-local-vexa
 ```
 
+To also start the bundled WhisperLiveKit server for in-room transcription, use
+the `-whisperlivekit` version of either command (the same goes for `stop-`,
+`logs-` and `restart-`):
+
+```bash
+make start-local-whisperlivekit        # or: make start-local WHISPERLIVEKIT=1
+make start-local-vexa-whisperlivekit
+```
+
+In-room transcription also needs `DNA_ENABLE_IN_ROOM_TRANSCRIPTION=true` in
+`backend/docker-compose.local.yml`.
+
 Services started:
 
 - **MongoDB** — database (port 27017)
