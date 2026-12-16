@@ -373,3 +373,17 @@
   height: auto;
   pointer-events: none;
 }
+
+/* Stacked: the whole recording at the stage's full width, with the stage
+   taking the recording's shape, so nothing is cropped and no gap is left
+   beside or under it. */
+@media (max-width: 996px) {
+  .stage {
+    height: auto;
+    aspect-ratio: 1600 / 878;
+  }
+
+  .video {
+    width: 100%;
+  }
+}
