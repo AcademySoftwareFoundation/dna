@@ -5,6 +5,7 @@ title: Hiero Integration
 ---
 
 import VideoFigure from '@site/src/components/VideoFigure';
+import {FOOTAGE_CREDIT} from '@site/src/components/LiveUiDemo/data';
 
 How to install the DNA plugin for Hiero and Nuke Studio, and tell it where to find version IDs. For the day-to-day steps once it is installed, see the [Hiero Integration user guide](/docs/hiero-integration).
 
@@ -14,6 +15,7 @@ The plugin tells DNA which version is under the playhead in Hiero, so the versio
   src="video/hiero-sync.mp4"
   label="A screen recording of DNA beside a Hiero timeline. As the playhead moves to another clip on the timeline, the version in review in DNA changes to match."
   caption="Each time the clip under the playhead changes, the plugin sends DNA one request and DNA moves the version in review to match."
+  credit={FOOTAGE_CREDIT}
 />
 
 The version in review belongs to a DNA [session](/docs/sessions). Hiero has no playlist of its own, so it uses the playlist chosen at sign-in. With a session chosen in its DNA menu, it searches the session's playlists for the version instead, starting with the one already in review. Without a session, Hiero drives the sign-in playlist's own session, the same one the DNA web app uses.
