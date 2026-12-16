@@ -9,7 +9,7 @@ import {useAccent} from '@site/src/accent';
 import {ACCENTS} from '@dna-app/styles/theme';
 import {thumbnailFor} from '../LiveLoginDemo/appMocks/playlists';
 import {TRANSCRIPTS} from '../LiveInReviewDemo/transcripts';
-import {ARTIST, NOTE_TO} from '../LiveUiDemo/data';
+import {NOTE_TO, artistFor} from '../LiveUiDemo/data';
 import {Guide, type GuideStep} from '../LiveUiDemo/Guide';
 import * as I from '../LiveUiDemo/icons';
 import {themeVars} from '../LiveUiDemo/themeVars';
@@ -20,6 +20,8 @@ import uiStyles from '../LiveUiDemo/styles.module.css';
 import styles from './styles.module.css';
 
 const VERSION_NAME = 'TST_010_0020_anim_v060';
+/** The version's submitter, as in the other demos. */
+const SUBMITTER = artistFor(VERSION_NAME);
 /** Who wrote the note: the dialog titles it "<name>'s Note". */
 const NOTE_OWNER = 'Dennis';
 
@@ -49,11 +51,18 @@ const SUCCESS_MS = 1600;
 const FADE_MS = 400;
 
 /**
- * The guide's steps: transcript off, back on, then open Note QC, Fix,
- * Apply, and Publish. The other checkboxes and the status work too, without
- * labels.
+ * Which walkthrough the guide gives. 'publish': each checkbox off and back
+ * on, then Publish, with Note QC already passing. 'qc': open the Note QC
+ * warning, Fix, Apply, then Publish.
  */
-type Phase = 'uncheck' | 'recheck' | 'openQc' | 'fix' | 'apply' | 'publish' | 'done';
+export type PublishDemoMode = 'publish' | 'qc';
+
+/** The checkboxes the publish walkthrough visits, in order: each off, then on. */
+const BOXES = ['status', 'note', 'transcript'] as const;
+type Box = (typeof BOXES)[number];
+
+type Phase = 'boxes' | 'openQc' | 'fix' | 'apply' | 'publish' | 'done';
+const firstPhase = (mode: PublishDemoMode): Phase => (mode === 'qc' ? 'openQc' : 'boxes');
 /** none -> (done) success -> fading -> none, with the demo reset. */
 type Overlay = 'none' | 'success' | 'fading';
 
@@ -64,7 +73,7 @@ type Overlay = 'none' | 'success' | 'fading';
  * than over the page. Browser-only: loaded by ./index.tsx inside
  * <BrowserOnly>.
  */
-export default function PublishDemo() {
+export default function PublishDemo({mode = 'publish'}: {mode?: PublishDemoMode}) {
   const {colorMode} = useColorMode();
   const accent = useAccent();
   const vars = useMemo(() => themeVars(colorMode, accent), [colorMode, accent]);
@@ -75,22 +84,34 @@ export default function PublishDemo() {
   const [noteChecked, setNoteChecked] = useState(true);
   const [transcriptChecked, setTranscriptChecked] = useState(true);
   const [transcriptShown, setTranscriptShown] = useState(false);
-  const [phase, setPhase] = useState<Phase>('uncheck');
+  const [phase, setPhase] = useState<Phase>(firstPhase(mode));
+  /** In 'boxes': two steps per checkbox, off (even) then on (odd). */
+  const [boxStep, setBoxStep] = useState(0);
   const [overlay, setOverlay] = useState<Overlay>('none');
 
   const statusChanged = status !== CURRENT_STATUS;
-  const fixed = phase === 'publish' || phase === 'done';
+  // The publish walkthrough starts with the note already passing Note QC.
+  const fixed = mode === 'publish' || phase === 'publish' || phase === 'done';
   const qcOpen = phase === 'fix';
   const diffOpen = phase === 'apply';
   const selectedCount = (noteChecked ? 1 : 0) + (statusChanged && statusChecked ? 1 : 0);
 
-  const toggleTranscript = (checked: boolean) => {
-    setTranscriptChecked(checked);
-    if (phase === 'uncheck' && !checked) setPhase('recheck');
-    else if (phase === 'recheck' && checked) setPhase('openQc');
+  // A checkbox change moves the guide on when it is the one being asked for.
+  const toggleBox = (box: Box, checked: boolean) => {
+    (box === 'status' ? setStatusChecked : box === 'note' ? setNoteChecked : setTranscriptChecked)(
+      checked,
+    );
+    if (phase !== 'boxes' || BOXES[boxStep >> 1] !== box || checked !== (boxStep % 2 === 1)) return;
+    if (boxStep + 1 < BOXES.length * 2) setBoxStep(boxStep + 1);
+    else setPhase('publish');
   };
-  // The pill opens its check list once the transcript steps are done; before
-  // that, and once fixed, it does nothing.
+  // With the status set back to its current value there is nothing to
+  // check or uncheck, so the guide skips that box.
+  useEffect(() => {
+    if (phase === 'boxes' && boxStep < 2 && !statusChanged) setBoxStep(2);
+  }, [phase, boxStep, statusChanged]);
+  // The pill opens its check list in the Note QC walkthrough; once fixed, it
+  // does nothing.
   const togglePill = () => {
     if (phase === 'openQc') setPhase('fix');
     else if (phase === 'fix') setPhase('openQc');
@@ -113,14 +134,17 @@ export default function PublishDemo() {
             setNoteChecked(true);
             setTranscriptChecked(true);
             setTranscriptShown(false);
-            setPhase('uncheck');
+            setPhase(firstPhase(mode));
+            setBoxStep(0);
             setOverlay('fading');
           }, SUCCESS_MS)
         : setTimeout(() => setOverlay('none'), FADE_MS);
     return () => clearTimeout(timer);
-  }, [overlay]);
+  }, [overlay, mode]);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const statusBoxRef = useRef<HTMLButtonElement>(null);
+  const noteBoxRef = useRef<HTMLButtonElement>(null);
   const transcriptBoxRef = useRef<HTMLButtonElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const fixRef = useRef<HTMLButtonElement>(null);
@@ -131,23 +155,29 @@ export default function PublishDemo() {
     const press = window.matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click';
     const at = (el: Element | null, title: string, sides: GuideStep['sides']) =>
       el ? {target: el, title, sides} : null;
+    const box = BOXES[boxStep >> 1];
+    const boxRef = box === 'status' ? statusBoxRef : box === 'note' ? noteBoxRef : transcriptBoxRef;
     setStep(
-      phase === 'uncheck'
+      phase === 'boxes'
         ? // Above, not beside: to the right it would cover the row's label.
-          at(transcriptBoxRef.current, 'Uncheck to leave the transcript out', ['above', 'right'])
-        : phase === 'recheck'
-          ? at(transcriptBoxRef.current, `${press} to include it again`, ['above', 'right'])
-          : phase === 'openQc'
-            ? at(pillRef.current, `${press} the Note QC warning`, ['below', 'right'])
-            : phase === 'fix'
-              ? at(fixRef.current, `${press} Fix`, ['left', 'below'])
-              : phase === 'apply'
-                ? at(applyRef.current, `${press} Apply to draft`, ['above', 'left'])
-                : phase === 'publish'
-                  ? at(publishRef.current, `${press} Publish to finish`, ['above', 'left'])
-                  : null,
+          at(
+            boxRef.current,
+            boxStep % 2 === 0
+              ? `Uncheck to leave the ${box} out`
+              : `${press} to include it again`,
+            ['above', 'right'],
+          )
+        : phase === 'openQc'
+          ? at(pillRef.current, `${press} the Note QC warning`, ['below', 'right'])
+          : phase === 'fix'
+            ? at(fixRef.current, `${press} Fix`, ['left', 'below'])
+            : phase === 'apply'
+              ? at(applyRef.current, `${press} Apply to draft`, ['above', 'left'])
+              : phase === 'publish'
+                ? at(publishRef.current, `${press} Publish to finish`, ['above', 'left'])
+                : null,
     );
-  }, [phase]);
+  }, [phase, boxStep]);
 
   return (
     <div ref={rootRef} className={styles.root} style={vars as CSSProperties}>
@@ -171,8 +201,8 @@ export default function PublishDemo() {
                 <div className={styles.cardHeading}>
                   <span className={styles.versionName}>{VERSION_NAME}</span>
                   <span className={styles.submitter}>
-                    <Avatar fallback="JD" size="1" radius="full" variant="solid" color="indigo" />
-                    {ARTIST}
+                    <Avatar fallback={SUBMITTER[0]} size="1" radius="full" variant="solid" color="indigo" />
+                    {SUBMITTER}
                   </span>
                 </div>
               </div>
@@ -181,10 +211,11 @@ export default function PublishDemo() {
                 {/* Version status */}
                 <div className={styles.row}>
                   <Checkbox
+                    ref={statusBoxRef}
                     aria-label="Apply version status"
                     checked={statusChanged && statusChecked}
                     disabled={!statusChanged}
-                    onCheckedChange={(c) => setStatusChecked(c === true)}
+                    onCheckedChange={(c) => toggleBox('status', c === true)}
                   />
                   <span className={clsx(styles.rowLabel, !statusChanged && styles.muted)}>
                     Version Status
@@ -209,9 +240,10 @@ export default function PublishDemo() {
                 {/* The note, with its Note QC pill */}
                 <div className={styles.row}>
                   <Checkbox
+                    ref={noteBoxRef}
                     aria-label={`Select ${NOTE_OWNER}'s Note`}
                     checked={noteChecked}
-                    onCheckedChange={(c) => setNoteChecked(c === true)}
+                    onCheckedChange={(c) => toggleBox('note', c === true)}
                   />
                   <span className={styles.rowLabel}>{NOTE_OWNER}'s Note</span>
                   <Badge color="blue" variant="soft" size="1">
@@ -295,7 +327,7 @@ export default function PublishDemo() {
                     ref={transcriptBoxRef}
                     aria-label="Include transcript"
                     checked={transcriptChecked}
-                    onCheckedChange={(c) => toggleTranscript(c === true)}
+                    onCheckedChange={(c) => toggleBox('transcript', c === true)}
                   />
                   <span className={styles.rowLabel}>Transcript</span>
                   <span className={styles.hint}>{SPEAKERS} speakers</span>

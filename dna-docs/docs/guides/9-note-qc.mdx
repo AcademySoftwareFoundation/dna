@@ -5,6 +5,7 @@ title: Note Quality Control
 ---
 
 import LiveNoteQcDemo from '@site/src/components/LiveNoteQcDemo';
+import LivePublishDemo from '@site/src/components/LivePublishDemo';
 
 ## Creating Rules
 
@@ -19,4 +20,6 @@ A Note QC pill on each note shows the result: "All checks pass," or the first un
 ## Fixing Errors
 
 When a check fails with a suggested fix, DNA shows a diff of the proposed change. Apply it to update the note, or edit the note yourself and let the checks re-run.
+
+<LivePublishDemo mode="qc" caption="Follow the steps to open a Note QC warning in the Publish Notes dialog, review its suggested fix, apply it, then publish." />
 
