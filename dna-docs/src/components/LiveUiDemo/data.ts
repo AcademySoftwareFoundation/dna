@@ -91,3 +91,6 @@ export const artistFor = (versionName: string): string =>
 
 /** Required by the stills' CC-BY 4.0 license. */
 export const IMAGE_CREDIT = 'Stills from Charge © Blender Foundation | studio.blender.org, CC-BY 4.0';
+
+/** The same credit for the screen recordings, which play the film's shots. */
+export const FOOTAGE_CREDIT = 'Footage from Charge © Blender Foundation | studio.blender.org, CC-BY 4.0';

@@ -9,12 +9,19 @@ import styles from './styles.module.css';
 // Split out: Radix only downloads when the demo actually renders.
 const PublishDemo = lazy(() => import('./PublishDemo'));
 
+type LivePublishDemoProps = {
+  caption?: ReactNode;
+  /** 'publish' (default): the checkboxes, then Publish. 'qc': fixing a Note QC warning only. */
+  mode?: 'publish' | 'qc';
+};
+
 /**
- * The Publish Notes dialog, live: one version's status, note and transcript
- * to include or leave out, and a Note QC warning to fix before publishing.
- * Used in docs/guides/8-publishing.mdx.
+ * The Publish Notes dialog, live. In docs/guides/8-publishing.mdx it walks
+ * through leaving the version's status, note and transcript out or in, then
+ * publishing. With mode="qc", in docs/guides/9-note-qc.mdx, it walks through
+ * fixing a Note QC warning instead.
  */
-export default function LivePublishDemo({caption}: {caption?: ReactNode}): ReactNode {
+export default function LivePublishDemo({caption, mode}: LivePublishDemoProps): ReactNode {
   const placeholder = <div className={styles.placeholder} />;
   return (
     <figure className={loginStyles.figure}>
@@ -23,7 +30,7 @@ export default function LivePublishDemo({caption}: {caption?: ReactNode}): React
         <BrowserOnly fallback={placeholder}>
           {() => (
             <Suspense fallback={placeholder}>
-              <PublishDemo />
+              <PublishDemo mode={mode} />
             </Suspense>
           )}
         </BrowserOnly>

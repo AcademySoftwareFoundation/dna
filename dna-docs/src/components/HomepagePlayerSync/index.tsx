@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import Link from '@docusaurus/Link';
 import useBaseUrl from '@docusaurus/useBaseUrl';
 import Heading from '@theme/Heading';
+import {FOOTAGE_CREDIT} from '@site/src/components/LiveUiDemo/data';
 import Carousel from '@site/src/components/Carousel';
 import SectionLabel from '@site/src/components/SectionLabel';
 // The fading picture-and-copy layout, shared with HomepageShowcase.
@@ -123,6 +124,7 @@ export default function HomepagePlayerSync(): ReactNode {
               refuses the change until they unpin it, so skipping ahead in the player doesn&apos;t
               move what's in review.
             </p>
+            <p className={showcase.credit}>{FOOTAGE_CREDIT}</p>
           </div>
         </div>
 
