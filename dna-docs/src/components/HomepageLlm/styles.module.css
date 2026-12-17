@@ -53,13 +53,16 @@
 }
 
 @media (max-width: 996px) {
-  /* Stacked: the window across the stage's width, pinned to its bottom, so
-     the AI Assistant's draft shows. */
+  /* Stacked: zoomed in on the picture's bottom-right, pinned to the stage's
+     bottom, so the AI Assistant's draft is what shows. The notes panel
+     stops a little short of the screenshot's right edge; the negative
+     offset brings it out to the stage's edge, so the stage's rounded corner
+     rounds the panel where it is cut. */
   .picture {
     top: auto;
+    right: -3.9%;
     bottom: 0;
-    left: 0;
-    width: 100%;
+    width: 125%;
     transform: none;
   }
 

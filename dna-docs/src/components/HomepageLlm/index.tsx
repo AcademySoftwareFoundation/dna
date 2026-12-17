@@ -36,16 +36,16 @@ type Provider = {
  */
 const Providers: Provider[] = [
   {
-    name: 'OpenAI',
-    href: 'https://openai.com/',
-    logo: 'img/llm/openai.svg',
-    mono: true,
-  },
-  {
     // Anthropic's models, under Claude's mark.
     name: 'Claude',
     href: 'https://www.anthropic.com/claude',
     logo: 'img/llm/claude.svg',
+  },
+  {
+    name: 'OpenAI',
+    href: 'https://openai.com/',
+    logo: 'img/llm/openai.svg',
+    mono: true,
   },
   {
     name: 'Gemini',
