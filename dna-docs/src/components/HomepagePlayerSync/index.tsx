@@ -93,7 +93,7 @@ export default function HomepagePlayerSync(): ReactNode {
       <div className="container">
         <SectionLabel>Review player integration</SectionLabel>
         <div className={showcase.row}>
-          <div className={showcase.stage} aria-hidden="true">
+          <div className={clsx(showcase.stage, styles.stage)} aria-hidden="true">
             {/* Both takes are rendered; the stylesheet shows the theme's one. */}
             <AutoplayVideo className={clsx(styles.video, themed.darkOnly)} src={videoSrc} />
             <AutoplayVideo className={clsx(styles.video, themed.lightOnly)} src={videoSrcLight} />
