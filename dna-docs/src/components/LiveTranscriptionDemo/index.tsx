@@ -14,10 +14,17 @@ const TranscriptionDemo = lazy(() => import('./TranscriptionDemo'));
 /**
  * The Transcription menu, live: the app's real menu in the sidebar footer
  * beside the Transcript panel, with a pretend meeting bot behind it. Walks
- * through joining a call, pausing and resuming, and stopping. Used in
- * docs/guides/5-transcription.mdx.
+ * through joining a call, pausing and resuming, and stopping. With
+ * `mode="in_room"` the menu shows its microphone panel instead, with a
+ * pretend recorder: pick a microphone, start, and stop. Used in docs/guides/5-transcription.mdx.
  */
-export default function LiveTranscriptionDemo({caption}: {caption?: ReactNode}): ReactNode {
+export default function LiveTranscriptionDemo({
+  caption,
+  mode = 'video_conference',
+}: {
+  caption?: ReactNode;
+  mode?: 'video_conference' | 'in_room';
+}): ReactNode {
   const placeholder = <div className={styles.placeholder} />;
   return (
     <figure className={loginStyles.figure}>
@@ -26,7 +33,7 @@ export default function LiveTranscriptionDemo({caption}: {caption?: ReactNode}):
         <BrowserOnly fallback={placeholder}>
           {() => (
             <Suspense fallback={placeholder}>
-              <TranscriptionDemo />
+              <TranscriptionDemo mode={mode} />
             </Suspense>
           )}
         </BrowserOnly>

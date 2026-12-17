@@ -243,3 +243,87 @@
   border-style: solid;
   border-color: var(--c-accent);
 }
+
+/* The app's transcript Edit mode (TranscriptSegmentEditor), for the in-room
+   demo's speaker rename. */
+.editToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  margin-left: 2px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--c-text-muted);
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.editToggle:hover {
+  color: var(--c-text);
+  background: var(--c-bg-hover);
+  border-color: var(--c-border-strong);
+}
+
+.editToggleActive,
+.editToggleActive:hover {
+  color: var(--c-accent);
+  background: var(--c-accent-subtle);
+  border-color: var(--c-accent);
+}
+
+.speakerInput {
+  flex: 1;
+  min-width: 0;
+  max-width: 220px;
+  padding: 2px 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-text);
+  background: var(--c-bg-base);
+  border: 1px solid var(--c-border);
+  border-radius: 4px;
+}
+
+.speakerInput:focus {
+  outline: none;
+  border-color: var(--c-accent);
+}
+
+.headerRight {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+
+.actionButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--c-text-2);
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.actionButton:hover {
+  color: var(--c-accent);
+  border-color: var(--c-accent);
+}
+
+.textField {
+  padding: 4px 6px;
+  background: var(--c-bg-base);
+  border: 1px solid var(--c-border);
+  border-radius: 4px;
+}

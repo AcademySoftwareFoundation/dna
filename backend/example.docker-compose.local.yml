@@ -41,6 +41,23 @@ services:
       # for the ShotGrid site-setup checklist the custom entity depends on.
       - DNA_ENABLE_TRANSCRIPT_PUBLISH=false
       - SHOTGRID_TRANSCRIPT_ENTITY=CustomEntity01
+      # In-room transcription (opt-in): DNA records a microphone in the web app
+      # and the backend transcribes it with a WhisperLiveKit server. Runs
+      # alongside the video-conference route; users pick a mode under
+      # Settings → Transcription. ./bootstrap.sh prompts for these.
+      # WHISPERLIVEKIT_URL is the server as the backend reaches it;
+      # ws://whisperlivekit:8000/asr is the bundled container
+      # (docker-compose.whisperlivekit.yml), which runs on CPU and is only for
+      # trying the feature out. For real use point it at a server with an
+      # NVIDIA GPU. The model and speaker labelling are set on that server.
+      # DNA_DEFAULT_MEETING_MODE is video_conference or in_room, for users who
+      # have not chosen one.
+      - DNA_ENABLE_IN_ROOM_TRANSCRIPTION=false
+      - WHISPERLIVEKIT_URL=ws://whisperlivekit:8000/asr
+      - DNA_DEFAULT_MEETING_MODE=video_conference
+      # Label in-room segments "Speaker 1", "Speaker 2", ... using the
+      # speakers the server reports. false labels every segment "Speaker".
+      - DNA_IN_ROOM_SPEAKER_DETECTION=true
       # Browser-extension transcription route (opt-in). Choosing option 2 under
       # "Transcription route" in ./bootstrap.sh enables it and appends a randomly
       # generated DNA_EXTENSION_KEY here. That key must match

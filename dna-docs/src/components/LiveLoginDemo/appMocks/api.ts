@@ -75,7 +75,7 @@ export const apiHandler = {
     sessionId: string;
     data: {transcription_paused: boolean};
   }) => {
-    setDemoTranscriptionPaused(data.transcription_paused);
+    setDemoTranscriptionPaused(data.transcription_paused, sessionId);
     return {id: sessionId, transcription_paused: data.transcription_paused};
   },
 };

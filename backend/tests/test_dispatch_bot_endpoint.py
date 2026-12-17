@@ -94,6 +94,7 @@ class TestDispatchSessionBot:
             assert fields["meeting_id"] == "abc-def-ghi"
             assert fields["platform"] == "google_meet"
             assert fields["vexa_meeting_id"] == 1842
+            assert fields["meeting_mode"] == "video_conference"
 
             mock_transcription_service.subscribe_to_meeting.assert_awaited_once_with(
                 platform="google_meet",

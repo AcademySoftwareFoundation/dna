@@ -83,6 +83,7 @@ const settingsWithRegenerateOn: UserSettings = {
   sync_prodtrack_tab_on_version_change: false,
   prodtrack_page_type: 'version',
   transcription_language: '',
+  meeting_mode: '',
   updated_at: '2025-01-01T00:00:00Z',
   created_at: '2025-01-01T00:00:00Z',
 };

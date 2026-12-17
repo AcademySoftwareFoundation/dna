@@ -11,6 +11,7 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from dna.models.stored_segment import SpeakerRename
+from dna.models.transcription import MeetingMode
 
 
 class ExternalSession(BaseModel):
@@ -56,6 +57,7 @@ class Session(BaseModel):
                     "meeting_id": "abc-defg-hij",
                     "platform": "google_meet",
                     "vexa_meeting_id": 1842,
+                    "meeting_mode": "video_conference",
                     "transcription_paused": False,
                     "transcription_resumed_at": None,
                 }
@@ -88,6 +90,12 @@ class Session(BaseModel):
     platform: Optional[str] = Field(default=None, description="Meeting platform")
     vexa_meeting_id: Optional[int] = Field(
         default=None, description="Internal Vexa meeting ID"
+    )
+    meeting_mode: Optional[MeetingMode] = Field(
+        default=None,
+        description="Meeting mode recorded when transcription last started on "
+        "this session, so a later change to a user's setting does not relabel "
+        "it. Null until transcription has started.",
     )
     transcription_paused: bool = Field(
         default=False, description="Whether transcription storage is paused"

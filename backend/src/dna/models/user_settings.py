@@ -21,6 +21,7 @@ class UserSettingsUpdate(BaseModel):
                     "preferred_model": "gpt-4o-mini",
                     "regenerate_on_transcript_update": True,
                     "transcription_language": "en",
+                    "meeting_mode": "in_room",
                 }
             ]
         }
@@ -56,6 +57,13 @@ class UserSettingsUpdate(BaseModel):
         description="ISO 639-1 language forced on the transcriber at session "
         "start (e.g. 'en'); empty string means auto-detect per window",
     )
+    meeting_mode: Optional[str] = Field(
+        default=None,
+        pattern=r"^(video_conference|in_room)?$",
+        description="How this user's reviews are held: 'video_conference' or "
+        "'in_room'; empty string means follow the deployment default (see "
+        "`GET /transcription/capabilities`)",
+    )
 
 
 class UserSettings(BaseModel):
@@ -74,5 +82,8 @@ class UserSettings(BaseModel):
     # Users can switch to auto-detect ("") in Settings; see the constant for
     # why English rather than auto is the default.
     transcription_language: str = DEFAULT_TRANSCRIPTION_LANGUAGE
+    # "" follows the deployment default, so changing DNA_DEFAULT_MEETING_MODE
+    # reaches every user who has not picked a mode themselves.
+    meeting_mode: str = ""
     updated_at: datetime
     created_at: datetime

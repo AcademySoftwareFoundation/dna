@@ -43,3 +43,8 @@ export function useThemeMode() {
     setAccent: () => {},
   };
 }
+
+/** Demos have no toast region; messages are simply not shown. */
+export function useToast() {
+  return {showToast: (_toast: unknown) => undefined};
+}

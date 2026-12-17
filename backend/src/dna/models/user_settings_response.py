@@ -23,6 +23,7 @@ class UserSettingsResponse(BaseModel):
                     "sync_prodtrack_tab_on_version_change": True,
                     "prodtrack_page_type": "version",
                     "transcription_language": "en",
+                    "meeting_mode": "",
                     "created_at": "2026-09-30T09:12:00Z",
                     "updated_at": "2026-10-14T17:00:27Z",
                 }
@@ -40,5 +41,6 @@ class UserSettingsResponse(BaseModel):
     sync_prodtrack_tab_on_version_change: bool = True
     prodtrack_page_type: str = "version"
     transcription_language: str = "en"
+    meeting_mode: str = ""
     updated_at: datetime
     created_at: datetime

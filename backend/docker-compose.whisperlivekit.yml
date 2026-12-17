@@ -1,0 +1,51 @@
+# WhisperLiveKit, the transcription server for in-room meetings. It
+# transcribes the audio and labels the speakers.
+#
+# ./bootstrap.sh includes this file when in-room transcription is enabled
+# with the local server. By hand:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml \
+#     -f docker-compose.whisperlivekit.yml up --build
+#
+# and in docker-compose.local.yml, on the api service:
+#
+#   - DNA_ENABLE_IN_ROOM_TRANSCRIPTION=true
+#
+# This builds a CPU image, which runs anywhere but falls behind live speech.
+# For real use, run the server on a machine with an NVIDIA GPU (see
+# docker/whisperlivekit/Dockerfile) and point WHISPERLIVEKIT_URL at it.
+#
+# Only the backend talks to it, over the compose network
+# (WHISPERLIVEKIT_URL=ws://whisperlivekit:8000/asr), so no port is published.
+# Audio is transcribed in memory and never stored.
+services:
+  whisperlivekit:
+    image: ${WHISPERLIVEKIT_IMAGE:-dna-whisperlivekit:local}
+    build:
+      context: ./docker/whisperlivekit
+      dockerfile: Dockerfile
+    container_name: dna-whisperlivekit
+    command:
+      # DNA sends raw 16 kHz PCM; without this the server expects encoded
+      # audio and DNA refuses to start a recording.
+      - --pcm-input
+      - --model
+      - "${WHISPERLIVEKIT_MODEL:-small}"
+      - --diarization
+      # A pause this long ends the line being spoken, so DNA stores it. The
+      # server's default is 5 s, which leaves a long turn showing as
+      # in-progress text until someone else speaks.
+      - --pause-segmentation-seconds
+      - "${WHISPERLIVEKIT_PAUSE_SECONDS:-1.5}"
+      # The server drops a connection that sends nothing for this long. DNA
+      # holds a recording for 90 s while a browser reconnects, so stay above.
+      - --session-idle-timeout
+      - "120"
+      - --log-level
+      - INFO
+    volumes:
+      - whisperlivekit-cache:/root/.cache
+    restart: unless-stopped
+
+volumes:
+  whisperlivekit-cache:

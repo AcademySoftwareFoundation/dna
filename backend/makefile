@@ -12,6 +12,16 @@ COMPOSE_LOCAL_EXTENSION := -f docker-compose.yml -f docker-compose.local.yml -f 
 # Default local stack.
 COMPOSE_LOCAL := $(COMPOSE_LOCAL_EXTENSION)
 
+# In-room transcription — adds the bundled WhisperLiveKit server to either
+# stack. Off unless WHISPERLIVEKIT=1 is passed (make start-local WHISPERLIVEKIT=1)
+# or a *-whisperlivekit target is used. The api service also needs
+# DNA_ENABLE_IN_ROOM_TRANSCRIPTION=true in docker-compose.local.yml.
+ifeq ($(WHISPERLIVEKIT),1)
+COMPOSE_WHISPERLIVEKIT := -f docker-compose.whisperlivekit.yml
+COMPOSE_LOCAL_VEXA += $(COMPOSE_WHISPERLIVEKIT)
+COMPOSE_LOCAL_EXTENSION += $(COMPOSE_WHISPERLIVEKIT)
+endif
+
 # If start-local fails with: blob sha256:... input/output error — Docker's local
 # image store is damaged. Run: make docker-fix-api-image, restart Docker Desktop,
 # then make start-local-vexa. If it still fails: Docker → Troubleshoot → Clean/Purge
@@ -40,7 +50,7 @@ restart-local-vexa:
 	$(MAKE) start-local-vexa
 
 build-vexa:
-	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.vexa.yml -f docker-compose.local.yml -f docker-compose.local.vexa.yml build --no-cache
+	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.vexa.yml -f docker-compose.local.yml -f docker-compose.local.vexa.yml $(COMPOSE_WHISPERLIVEKIT) build --no-cache
 
 # ── Extension stack (no Vexa) ─────────────────────────────────────────────────
 
@@ -61,7 +71,7 @@ restart-local-extension:
 	$(MAKE) start-local-extension
 
 build-extension:
-	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.whisperlive.yml build --no-cache
+	$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.whisperlive.yml $(COMPOSE_WHISPERLIVEKIT) build --no-cache
 
 # ── Default local stack aliases (no local Vexa) ───────────────────────────────
 
@@ -74,6 +84,16 @@ logs-local: logs-local-extension
 restart-local: restart-local-extension
 
 build: build-extension
+
+# ── With WhisperLiveKit (in-room transcription) ───────────────────────────────
+# The same targets as above with WHISPERLIVEKIT=1, e.g. start-local-whisperlivekit
+# or start-local-vexa-whisperlivekit.
+
+%-local-whisperlivekit:
+	$(MAKE) $*-local WHISPERLIVEKIT=1
+
+%-local-vexa-whisperlivekit:
+	$(MAKE) $*-local-vexa WHISPERLIVEKIT=1
 
 # ── Shared / utility targets ──────────────────────────────────────────────────
 

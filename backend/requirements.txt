@@ -18,3 +18,4 @@ python-multipart==0.0.9
 PyYAML==6.0.1
 aiosmtplib>=3.0.0
 sendgrid>=6.11.0
+numpy==2.2.6

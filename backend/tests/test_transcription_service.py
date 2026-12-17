@@ -7,6 +7,7 @@ import pytest
 
 from dna.events import EventType
 from dna.models.session import Session
+from dna.models.transcription import MeetingMode
 from dna.transcription_service import TranscriptionService
 
 SESSION_ID = "507f1f77bcf86cd799439011"
@@ -835,3 +836,42 @@ class TestIngestExtensionTranscript:
         )
         assert stored == 0
         assert "No DNA session with in_review on playlist" in caplog.text
+
+
+class TestProviderForMode:
+    """Each meeting mode has its own provider, created on first use."""
+
+    def test_video_conference_is_the_configured_provider(self):
+        provider = MagicMock()
+        service = TranscriptionService(transcription_provider=provider)
+        assert service.provider_for(MeetingMode.VIDEO_CONFERENCE) is provider
+
+    def test_video_conference_provider_is_created_when_missing(self, monkeypatch):
+        created = MagicMock()
+        monkeypatch.setattr(
+            "dna.transcription_service.get_transcription_provider",
+            lambda *args: created,
+        )
+        service = TranscriptionService()
+        assert service.provider_for(MeetingMode.VIDEO_CONFERENCE) is created
+        assert service.transcription_provider is created
+
+    @pytest.mark.asyncio
+    async def test_in_room_provider_is_created_once_and_closed(self, monkeypatch):
+        calls = []
+
+        def factory(mode):
+            calls.append(mode)
+            return AsyncMock()
+
+        monkeypatch.setattr(
+            "dna.transcription_service.get_transcription_provider", factory
+        )
+        service = TranscriptionService(transcription_provider=AsyncMock())
+        in_room = service.provider_for(MeetingMode.IN_ROOM)
+        assert service.provider_for(MeetingMode.IN_ROOM) is in_room
+        assert calls == [MeetingMode.IN_ROOM]
+        assert in_room is not service.transcription_provider
+
+        await service.close()
+        in_room.close.assert_awaited_once()
