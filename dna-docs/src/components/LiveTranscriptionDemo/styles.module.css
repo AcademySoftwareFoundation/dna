@@ -95,7 +95,10 @@
     border-bottom: 1px solid var(--c-sidebar-border);
   }
 
+  /* Not flex: 1 here: in a column of automatic height it overrides the
+     height, and the panel grows with the transcript instead of scrolling. */
   .content {
+    flex: none;
     height: 300px;
   }
 }
