@@ -3,7 +3,7 @@ sidebar_position: 4
 title: Demo Pages
 ---
 
-The site has two pages that each play a DNA workflow by themselves, with no
+The site has three pages that each play a DNA workflow by themselves, with no
 navbar or footer around them. Use them to show someone what DNA does: send
 the link, put it on screen in a meeting, or record it for a slide deck or a
 post.
@@ -15,10 +15,15 @@ not to index them, so people reach them through a link you give them.
 |---|---|
 | [`/demo/note-flow`](/demo/note-flow) | A transcript streams in while a reviewer types notes. They open the AI Assistant, which suggests what they missed, insert it, and tidy the result. |
 | [`/demo/note-qc`](/demo/note-qc) | Publish opens the Publish Notes dialog. Note QC flags two shots named in plain text, Fix turns them into links, and the note is published. |
+| [`/demo/note-flow-v3`](/demo/note-flow-v3) | The note flow again, in the window of the v3 desktop prototype from `experimental/cameron/frontend_v3`. |
 
 The notes box, the AI card, the Note QC pill and the Apply QC suggestion
 dialog are the app's real components. The transcript, the AI's answer and the
 check's result are canned, so every playback is identical.
+
+The v3 page is the exception: that prototype is a Qt app, so its window is
+redrawn in HTML to match. It is dark only, and it scales to fit the browser
+window, so make the window bigger to enlarge it instead of zooming.
 
 ## Options
 
@@ -72,9 +77,12 @@ Google Slides cannot embed a live page, so use the recording.
 | `src/components/LiveNoteFlowDemo/RecordingPage.tsx` | The bare page and its URL options. |
 | `src/components/LiveNoteFlowDemo/autoplay.tsx` | What the demos share: the timeline, the typing, and the pointer. |
 | `src/components/LiveNoteFlowDemo/NoteFlowDemo.tsx` | The note flow. |
+| `src/components/LiveNoteFlowDemo/script.ts` | The note flow's words and timings, shared with the v3 version. |
+| `src/components/LiveNoteFlowV3Demo/NoteFlowV3Demo.tsx` | The note flow in the v3 prototype's window. |
 | `src/components/LiveNoteQcFlowDemo/NoteQcFlowDemo.tsx` | The Note QC flow. |
 
-The words on screen are constants at the top of each demo: the typed notes
+The words on screen are constants in `script.ts` for the note flows, and at the
+top of the Note QC demo: the typed notes
 and their typo, the AI's suggestion, the edits made after Insert
 (`REFINEMENTS`), and the note and shots the QC check looks at. Changing the
 script is usually a matter of editing those.

@@ -18,7 +18,6 @@ import {
   DEMO_SUBMITTER,
   DEMO_VERSION,
 } from '../LiveLoginDemo/appMocks/entities';
-import {TRANSCRIPTS} from '../LiveInReviewDemo/transcripts';
 import {themeVars} from '../LiveUiDemo/themeVars';
 // The Transcript panel, from the in-review demo; the tab strip from the UI demo.
 import feedStyles from '../LiveInReviewDemo/styles.module.css';
@@ -29,83 +28,32 @@ import {
   keystrokes,
   textEdge,
   useAutoplayPointer,
-  type TypedText,
 } from './autoplay';
+import {
+  AI_NOTE,
+  FADE_MS,
+  GENERATE_MS,
+  HOLD_MS,
+  LINES,
+  LINE_MS,
+  READ_MS,
+  REFINEMENTS,
+  SENTENCE_MS,
+  SHOT,
+  START_MS,
+  THINK_MS,
+  TYPED,
+  WORD_MS,
+  endsSentence,
+  type TypedLine,
+} from './script';
 import styles from './styles.module.css';
-
-/**
- * The body of the TST_010_0010 review (edited from evals/20260620/dataset/transcripts):
- * from the first real note to the last, without the hellos and goodbyes.
- */
-const SHOT = 'TST_010_0010';
-const FIRST_LINE = 'Okay, well to start';
-const LAST_LINE = 'Yep, yep, okay';
-const LINES = (() => {
-  const all = (TRANSCRIPTS.find((t) => t.shot === SHOT) ?? TRANSCRIPTS[0]).lines;
-  const from = Math.max(
-    0,
-    all.findIndex((l) => l.text.startsWith(FIRST_LINE)),
-  );
-  const to = all.findIndex((l) => l.text.startsWith(LAST_LINE));
-  return all.slice(from, to === -1 ? undefined : to + 1);
-})();
-
-/**
- * What the reviewer types while the review is going on, each started when
- * the transcript line beginning with `after` has been said. They miss two
- * things on purpose: tightening the chest light, and the warm practical.
- */
-interface TypedLine extends TypedText {
-  after: string;
-}
-const TYPED: TypedLine[] = [
-  {
-    after: 'Okay, well to start',
-    text: 'Shot is too dark. Lift it a stop, bring in more detail in the shadows.',
-    typo: {word: 'shadows', wrong: 'shadwos'},
-  },
-  {after: 'Yep, all good there', text: 'Chair and set dressing are good.'},
-];
-
-/**
- * The AI's suggestion. The draft already has the two notes above, so it
- * only adds what they left out, as the app does when a draft has content.
- */
-const AI_NOTE = `- Tighten up the chest light glow. It's drawing the eye away from the robot's face.
-- Add warm, flickering practical light from screen right, to show there's a fire in the room.
-- Robot face detail is looking really good.`;
-
-/**
- * How the reviewer tidies the inserted note, in order. Each edit clicks just
- * after `after` in the notes box, backspaces `remove` characters, then types
- * `type`.
- */
-const REFINEMENTS: {after: string; remove: number; type: string}[] = [
-  // "Tighten up the chest light glow." -> "Tighten the chest light glow."
-  {after: 'Tighten up ', remove: 'up '.length, type: ''},
-  // "...is looking really good." -> "...is looking great."
-  {after: 'looking really good', remove: 'really good'.length, type: 'great'},
-];
 
 /** The divider the app puts between the existing note and an inserted one. */
 const DIVIDER = '\n\n---\n\n';
 
 /** A caret in the note while it is being typed or edited. */
 const CARET = '▏';
-
-// Timings, in milliseconds at speed 1.
-const START_MS = 900;
-const WORD_MS = 85;
-const SENTENCE_MS = 320;
-const LINE_MS = 380;
-/** A pause before the reviewer starts typing what they just heard. */
-const THINK_MS = 500;
-const GENERATE_MS = 1900;
-const READ_MS = 1800;
-const HOLD_MS = 3200;
-const FADE_MS = 450;
-
-const endsSentence = (word: string) => /[.!?…]["')]?$/.test(word);
 
 type Tab = 'assistant' | 'transcript';
 

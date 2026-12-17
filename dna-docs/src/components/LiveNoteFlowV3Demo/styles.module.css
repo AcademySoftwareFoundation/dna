@@ -1,0 +1,359 @@
+/* The v3 desktop prototype's window. Sizes are ui/main.qml's, at its 1100px
+   minimum width; the accent is a theme colour, set here to the blue the
+   prototype's screenshots use. */
+.fit {
+  flex-shrink: 0;
+  transition: opacity 450ms ease;
+}
+
+.fading {
+  opacity: 0;
+}
+
+.window {
+  --bg: #1a1a1a;
+  --card: #2a2a2a;
+  --control: #3a3a3a;
+  --accent: #1662dd;
+  --accent-pressed: #124fb3;
+  --border: #404040;
+  --text: #e0e0e0;
+  --muted: #888;
+
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--text);
+  text-align: left;
+  background: var(--bg);
+  border-radius: 12px;
+  box-shadow:
+    0 0 0 1px #4a4a4a,
+    0 20px 50px rgb(0 0 0 / 35%);
+  transform-origin: top left;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.window h2,
+.window p {
+  margin: 0;
+  font-family: inherit;
+  color: inherit;
+}
+
+.window h2 {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 19px;
+}
+
+/* ---------- Title bar ---------- */
+.titleBar {
+  display: flex;
+  flex-shrink: 0;
+  gap: 11px;
+  align-items: center;
+  height: 32px;
+  padding: 0 9px;
+  background: #2b2b2b;
+}
+
+.titleBar i {
+  width: 12px;
+  height: 12px;
+  background: #ff5f57;
+  border-radius: 50%;
+}
+
+.titleBar i:nth-child(2) {
+  background: #febc2e;
+}
+
+.titleBar i:nth-child(3) {
+  background: #28c840;
+}
+
+.titleBar span {
+  font-weight: 700;
+  color: #a8a8a8;
+}
+
+/* ---------- Cards ---------- */
+.card {
+  box-sizing: border-box;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.top {
+  display: flex;
+  gap: 16px;
+  padding: 16px;
+}
+
+.topCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 335px;
+  height: 240px;
+}
+
+.meeting {
+  justify-content: space-between;
+  padding: 22px 16px 26px;
+}
+
+.field {
+  padding: 5px 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #388e3c;
+}
+
+.pause {
+  padding: 8px 15px;
+  color: #fff;
+  background: #ffc107;
+  border-radius: 4px;
+}
+
+.leave {
+  font-size: 14px;
+  line-height: 40px;
+  color: #fff;
+  text-align: center;
+  background: #f44336;
+  border-radius: 6px;
+}
+
+.tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 1px;
+  font-size: 12px;
+  line-height: 27px;
+  text-align: center;
+}
+
+.tabs > div {
+  flex: 1;
+  background: var(--control);
+  border-radius: 6px;
+}
+
+.tabs > .tabActive {
+  background: var(--accent);
+}
+
+.prompt {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 4px 6px 9px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.csv {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.csv p {
+  font-size: 11px;
+  line-height: 13px;
+  color: var(--muted);
+}
+
+.button {
+  font-size: 12px;
+  line-height: 27px;
+  text-align: center;
+  background: var(--accent);
+  border-radius: 6px;
+}
+
+.outline {
+  line-height: 25px;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid var(--accent);
+}
+
+/* ---------- Versions ---------- */
+.main {
+  display: flex;
+  flex: 1;
+  gap: 16px;
+  min-height: 0;
+  padding: 16px;
+}
+
+.versions {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8px;
+  width: 320px;
+}
+
+.versions h2 {
+  margin-bottom: 4px;
+  font-size: 20px;
+  line-height: 24px;
+}
+
+.version {
+  box-sizing: border-box;
+  width: 272px;
+  height: 41px;
+  padding: 0 11px;
+  font-size: 14px;
+  line-height: 39px;
+  background: var(--control);
+  border: 1px solid #505050;
+  border-radius: 6px;
+}
+
+.selected {
+  background: var(--accent);
+}
+
+/* ---------- The selected version ---------- */
+.details {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.details header h2 {
+  font-size: 18px;
+  line-height: 22px;
+}
+
+.details header p {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 15px;
+  color: var(--muted);
+}
+
+.detailTabs {
+  font-size: 13px;
+  line-height: 28px;
+}
+
+.split {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.box {
+  position: relative;
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 6px 10px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.placeholder {
+  color: #7b7b7b;
+}
+
+.summary {
+  padding-right: 120px;
+}
+
+.summary ul {
+  padding-left: 24px;
+  margin: 4px 0;
+  white-space: normal;
+}
+
+.summary li {
+  margin: 0 0 4px;
+}
+
+/* Over the AI notes' bottom-right corner, as in the app. */
+.aiButtons {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 8px;
+  font-size: 18px;
+  line-height: 34px;
+  text-align: center;
+}
+
+.aiButtons > div {
+  width: 30px;
+  background: var(--accent);
+  border-radius: 6px;
+}
+
+.aiButtons > div:last-child {
+  width: 48px;
+}
+
+.aiButtons > .pressed {
+  background: var(--accent-pressed);
+}
+
+.note {
+  padding-right: 34px;
+  font-size: 14px;
+  line-height: 17px;
+}
+
+.markdown {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+
+/* Takes no width, so the text doesn't shift around it. */
+.caret {
+  display: inline-block;
+  width: 1px;
+  height: 15px;
+  margin-right: -1px;
+  vertical-align: -2px;
+  background: var(--text);
+}
