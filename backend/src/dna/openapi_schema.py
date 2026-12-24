@@ -43,6 +43,7 @@ TAG_GROUPS: list[dict[str, Any]] = [
             "Publishing",
             "Playlist Metadata",
             "Sessions",
+            "Recording",
             "Project Glossary",
             "Transcription",
             "Note QC",
@@ -90,6 +91,7 @@ PARAM_DESCRIPTIONS: dict[str, str] = {
     ),
     "attachment_id": "Attachment ID (UUID) returned by `POST /api/attachments`.",
     "check_id": "QC check ID returned when the check was created.",
+    "recording_id": "Recording session ID returned when the recording was started.",
     "platform": "Meeting platform the bot joined.",
     "meeting_id": (
         "Native meeting ID for the platform, e.g. the Google Meet code "

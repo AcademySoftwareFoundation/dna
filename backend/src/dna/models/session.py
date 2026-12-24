@@ -181,6 +181,12 @@ class SessionInReviewUpdate(BaseModel):
         description="If true, clears in_review_playlist_id and "
         "in_review_version_id and unpins.",
     )
+    occurred_at: Optional[datetime] = Field(
+        default=None,
+        description="When the change happened, on the sender's own clock. Only "
+        "used to place the change in a recording of the session that was "
+        "started with `client_started_at`; ignored otherwise.",
+    )
 
 
 class SessionTranscriptionUpdate(BaseModel):

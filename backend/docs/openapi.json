@@ -272,6 +272,45 @@
         "title": "BotStatusEnum",
         "type": "string"
       },
+      "ClockAnchor": {
+        "description": "One instant known on both a sender's clock and the session timeline.",
+        "properties": {
+          "session_time": {
+            "description": "The same instant in seconds since the recording began",
+            "title": "Session Time",
+            "type": "number"
+          },
+          "source_time": {
+            "description": "The instant on the sender's clock, in seconds",
+            "title": "Source Time",
+            "type": "number"
+          }
+        },
+        "required": [
+          "source_time",
+          "session_time"
+        ],
+        "title": "ClockAnchor",
+        "type": "object"
+      },
+      "ClockMapping": {
+        "description": "How one sender's clock maps onto the session timeline.\n\nA single anchor fixes the offset. More anchors also correct drift between\nthem (see ``dna.recording.clock.to_session_time``).",
+        "properties": {
+          "anchors": {
+            "description": "Known pairs, in ascending source_time order",
+            "items": {
+              "$ref": "#/components/schemas/ClockAnchor"
+            },
+            "title": "Anchors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "anchors"
+        ],
+        "title": "ClockMapping",
+        "type": "object"
+      },
       "CreateNoteRequest": {
         "description": "Request model for creating a new note.",
         "examples": [
@@ -368,6 +407,62 @@
           "name"
         ],
         "title": "CreatePlaylistRequest",
+        "type": "object"
+      },
+      "CreateRecordingSessionRequest": {
+        "description": "Start a recording session on a DNA session.",
+        "examples": [
+          {
+            "client_started_at": "2026-10-14T17:00:00.250Z",
+            "source": "rv",
+            "tracks": [
+              {
+                "id": "screen",
+                "kind": "video",
+                "role": "screen"
+              },
+              {
+                "id": "mic",
+                "kind": "audio",
+                "role": "mic"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "client_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the sender began recording, on the sender's own clock. Send it when the sender will also time in-review changes and media on that clock, so DNA never has to reconcile it with its own. Omit it to have DNA time everything on arrival.",
+            "title": "Client Started At"
+          },
+          "source": {
+            "description": "What is sending the recording, e.g. `rv`",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          },
+          "tracks": {
+            "description": "Tracks the sender intends to deliver",
+            "items": {
+              "$ref": "#/components/schemas/RecordingTrackRequest"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "CreateRecordingSessionRequest",
         "type": "object"
       },
       "CreateSessionRequest": {
@@ -1113,6 +1208,64 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "InReviewEvent": {
+        "description": "The version in review changed at a point in the recording.",
+        "properties": {
+          "clock": {
+            "description": "Name of the clock the change was timed on",
+            "title": "Clock",
+            "type": "string"
+          },
+          "playlist_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Playlist holding the version; null when cleared",
+            "title": "Playlist Id"
+          },
+          "received_at": {
+            "description": "When DNA received the change",
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "session_time": {
+            "description": "When it changed, in seconds since the recording began",
+            "title": "Session Time",
+            "type": "number"
+          },
+          "source_time": {
+            "description": "When it changed on that clock, as seconds since the Unix epoch",
+            "title": "Source Time",
+            "type": "number"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Version that came into review; null when in-review was cleared",
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "session_time",
+          "clock",
+          "source_time",
+          "received_at"
+        ],
+        "title": "InReviewEvent",
         "type": "object"
       },
       "MeetingMode": {
@@ -2110,6 +2263,301 @@
         "title": "PublishedTranscriptSummary",
         "type": "object"
       },
+      "RecordingPart": {
+        "description": "One media file of a recording.\n\nA recording delivered whole is a single part; one sent in chunks, or\ninterrupted and resumed, is several. A file may carry more than one track\n(video with its audio).",
+        "properties": {
+          "duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Length of the file in seconds, once known",
+            "title": "Duration"
+          },
+          "index": {
+            "description": "Position of the part within the recording",
+            "title": "Index",
+            "type": "integer"
+          },
+          "path": {
+            "description": "Where the file is stored",
+            "title": "Path",
+            "type": "string"
+          },
+          "start": {
+            "description": "Session time of the file's first frame",
+            "title": "Start",
+            "type": "number"
+          },
+          "track_ids": {
+            "description": "Tracks the file carries",
+            "items": {
+              "type": "string"
+            },
+            "title": "Track Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "path",
+          "track_ids",
+          "start"
+        ],
+        "title": "RecordingPart",
+        "type": "object"
+      },
+      "RecordingSession": {
+        "description": "One audio/video recording of a review, linked to a DNA session.",
+        "examples": [
+          {
+            "_id": "67f0c31be4b0a1b2c3d4e901",
+            "clocks": {
+              "server": {
+                "anchors": [
+                  {
+                    "session_time": 0.0,
+                    "source_time": 1791997200.0
+                  }
+                ]
+              }
+            },
+            "events": [
+              {
+                "clock": "server",
+                "playlist_id": "45",
+                "received_at": "2026-10-14T17:00:00Z",
+                "session_time": 0.0,
+                "source_time": 1791997200.0,
+                "version_id": "6990"
+              }
+            ],
+            "parts": [],
+            "session_id": "67f0c31be4b0a1b2c3d4e701",
+            "source": "rv",
+            "started_by": "ada@example.com",
+            "state": "recording",
+            "t0": "2026-10-14T17:00:00Z",
+            "tracks": [
+              {
+                "id": "screen",
+                "kind": "video",
+                "role": "screen"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "_id": {
+            "description": "Recording session ID",
+            "title": "Id",
+            "type": "string"
+          },
+          "clocks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ClockMapping"
+            },
+            "description": "Each sender clock's mapping onto the session timeline, by name",
+            "title": "Clocks",
+            "type": "object"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Creation time",
+            "title": "Created At"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Length of the recording in seconds. Null until it is stopped.",
+            "title": "Duration"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the recording failed, when it has",
+            "title": "Error"
+          },
+          "events": {
+            "description": "In-review changes during the recording, in arrival order",
+            "items": {
+              "$ref": "#/components/schemas/InReviewEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "parts": {
+            "description": "Media files received so far",
+            "items": {
+              "$ref": "#/components/schemas/RecordingPart"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "session_id": {
+            "description": "DNA session the recording belongs to",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "source": {
+            "description": "What is sending the recording, e.g. `rv`. A label only: DNA treats every source alike.",
+            "title": "Source",
+            "type": "string"
+          },
+          "started_by": {
+            "description": "Email of the user who started it",
+            "title": "Started By",
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RecordingState",
+            "description": "Where the recording is in its life"
+          },
+          "t0": {
+            "description": "When the recording began, on DNA's clock",
+            "format": "date-time",
+            "title": "T0",
+            "type": "string"
+          },
+          "tracks": {
+            "description": "Audio and video tracks of the recording",
+            "items": {
+              "$ref": "#/components/schemas/RecordingTrack"
+            },
+            "title": "Tracks",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last update time",
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "_id",
+          "session_id",
+          "source",
+          "state",
+          "t0",
+          "started_by"
+        ],
+        "title": "RecordingSession",
+        "type": "object"
+      },
+      "RecordingState": {
+        "description": "Where a recording session is in its life.",
+        "enum": [
+          "recording",
+          "awaiting_media",
+          "segmenting",
+          "ready",
+          "failed"
+        ],
+        "title": "RecordingState",
+        "type": "string"
+      },
+      "RecordingTrack": {
+        "description": "One stream of audio or video within a recording.",
+        "properties": {
+          "clock": {
+            "default": "client",
+            "description": "Name of the clock the track's timestamps are in",
+            "title": "Clock",
+            "type": "string"
+          },
+          "id": {
+            "description": "Track ID, unique within the recording",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TrackKind",
+            "description": "Whether the track is video or audio"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the track shows or hears, e.g. `screen`, `camera`, `mic`",
+            "title": "Role"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "RecordingTrack",
+        "type": "object"
+      },
+      "RecordingTrackRequest": {
+        "description": "A track the sender intends to deliver.",
+        "properties": {
+          "id": {
+            "description": "Track ID, unique within the recording",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TrackKind",
+            "description": "Whether the track is video or audio"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the track shows or hears, e.g. `screen`, `camera`, `mic`",
+            "title": "Role"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "RecordingTrackRequest",
+        "type": "object"
+      },
       "RunQCChecksRequest": {
         "description": "Body for run-qc-checks; playlist/version are path params.",
         "examples": [
@@ -2745,6 +3193,19 @@
             ],
             "description": "Version ID currently in review",
             "title": "In Review Version Id"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the change happened, on the sender's own clock. Only used to place the change in a recording of the session that was started with `client_started_at`; ignored otherwise.",
+            "title": "Occurred At"
           }
         },
         "title": "SessionInReviewUpdate",
@@ -3026,6 +3487,31 @@
           "name"
         ],
         "title": "StatusOption",
+        "type": "object"
+      },
+      "StopRecordingSessionRequest": {
+        "description": "Stop a recording session.",
+        "examples": [
+          {
+            "occurred_at": "2026-10-14T17:42:10.500Z"
+          }
+        ],
+        "properties": {
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When recording stopped, on the sender's clock. Used only when the recording was started with `client_started_at`; otherwise DNA uses the time the request arrives.",
+            "title": "Occurred At"
+          }
+        },
+        "title": "StopRecordingSessionRequest",
         "type": "object"
       },
       "StoredSegment": {
@@ -3367,6 +3853,14 @@
         ],
         "title": "Task",
         "type": "object"
+      },
+      "TrackKind": {
+        "enum": [
+          "video",
+          "audio"
+        ],
+        "title": "TrackKind",
+        "type": "string"
       },
       "Transcript": {
         "description": "Full transcript for a meeting.",
@@ -6796,6 +7290,171 @@
         ]
       }
     },
+    "/recordings/{recording_id}": {
+      "get": {
+        "description": "One recording session with its state, tracks and the log of in-review changes made while it was recording.",
+        "operationId": "get_recording_session_recordings__recording_id__get",
+        "parameters": [
+          {
+            "description": "Recording session ID returned when the recording was started.",
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "title": "Recording Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get a recording",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
+    "/recordings/{recording_id}/stop": {
+      "post": {
+        "description": "Stop a recording session. It then waits for its media. Returns 409 if it has already been stopped. Broadcasts recording.status_changed.",
+        "operationId": "stop_recording_session_recordings__recording_id__stop_post",
+        "parameters": [
+          {
+            "description": "Recording session ID returned when the recording was started.",
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "title": "Recording Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StopRecordingSessionRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the current state (e.g. the in-review version is pinned)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stop a recording",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
     "/schema/{entity_type}": {
       "get": {
         "description": "Return provider fields that are not part of the DNA model for this entity type. DNA fields (name, status, and so on) are omitted unless include_dna_fields is set, in which case they are returned with source 'dna'. Linked fields (for example a version's task) are returned as read-only.",
@@ -7091,7 +7750,7 @@
     },
     "/sessions/{session_id}/in-review": {
       "put": {
-        "description": "Update the session in-review playlist/version/pin. While pinned, moving or clearing in-review returns 409 unless the same request sets in_review_pinned to false. Broadcasts session.in_review_changed.",
+        "description": "Update the session in-review playlist/version/pin. While pinned, moving or clearing in-review returns 409 unless the same request sets in_review_pinned to false. Broadcasts session.in_review_changed. While the session is being recorded, each change is also logged to the recording.",
         "operationId": "update_session_in_review_sessions__session_id__in_review_put",
         "parameters": [
           {
@@ -7254,6 +7913,166 @@
         "summary": "Replace playlists linked to a session",
         "tags": [
           "Sessions"
+        ]
+      }
+    },
+    "/sessions/{session_id}/recordings": {
+      "get": {
+        "description": "Recording sessions of a DNA session, oldest first.",
+        "operationId": "get_recording_sessions_sessions__session_id__recordings_get",
+        "parameters": [
+          {
+            "description": "Session ID as issued by the session provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecordingSession"
+                  },
+                  "title": "Response Get Recording Sessions Sessions  Session Id  Recordings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List a session's recordings",
+        "tags": [
+          "Recording"
+        ]
+      },
+      "post": {
+        "description": "Start a recording session on a DNA session. The sender captures the media itself and delivers it later; from here on, every in-review change on the session is logged to the recording so it can be cut into one clip per version. Returns 409 if the session is already being recorded. Broadcasts recording.status_changed.",
+        "operationId": "create_recording_session_sessions__session_id__recordings_post",
+        "parameters": [
+          {
+            "description": "Session ID as issued by the session provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRecordingSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the current state (e.g. the in-review version is pinned)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start a recording of a session",
+        "tags": [
+          "Recording"
         ]
       }
     },
@@ -9250,6 +10069,10 @@
       "name": "Sessions"
     },
     {
+      "description": "Audio/video recordings of a review, sent to DNA by a review tool and cut into one clip per version reviewed. Routes return 404 unless `DNA_ENABLE_AV_RECORDING=true`.",
+      "name": "Recording"
+    },
+    {
       "description": "Per-project terminology stored in DNA and injected into AI prompts.",
       "name": "Project Glossary"
     },
@@ -9284,6 +10107,7 @@
         "Publishing",
         "Playlist Metadata",
         "Sessions",
+        "Recording",
         "Project Glossary",
         "Transcription",
         "Note QC",

@@ -1,0 +1,254 @@
+"""Recording session models.
+
+A recording session collects everything one audio/video recording of a review
+needs, whatever captured it: the media, a log of which version was in review
+when, and how each sender's clock relates to the session's own timeline.
+
+Times on that timeline ("session time") are seconds since ``t0``, the instant
+the recording began. Nothing here is specific to one review tool.
+"""
+
+from datetime import datetime
+from enum import Enum
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# The clock DNA stamps with when a sender does not report a time of its own.
+SERVER_CLOCK = "server"
+# The clock of whoever is sending the recording (a review tool plugin).
+CLIENT_CLOCK = "client"
+
+
+class RecordingState(str, Enum):
+    """Where a recording session is in its life."""
+
+    RECORDING = "recording"
+    # Stopped; the media has not all arrived yet.
+    AWAITING_MEDIA = "awaiting_media"
+    SEGMENTING = "segmenting"
+    # Clips are cut and can be published.
+    READY = "ready"
+    FAILED = "failed"
+
+
+class TrackKind(str, Enum):
+    VIDEO = "video"
+    AUDIO = "audio"
+
+
+class ClockAnchor(BaseModel):
+    """One instant known on both a sender's clock and the session timeline."""
+
+    source_time: float = Field(
+        description="The instant on the sender's clock, in seconds"
+    )
+    session_time: float = Field(
+        description="The same instant in seconds since the recording began"
+    )
+
+
+class ClockMapping(BaseModel):
+    """How one sender's clock maps onto the session timeline.
+
+    A single anchor fixes the offset. More anchors also correct drift between
+    them (see ``dna.recording.clock.to_session_time``).
+    """
+
+    anchors: list[ClockAnchor] = Field(
+        description="Known pairs, in ascending source_time order"
+    )
+
+
+class RecordingTrack(BaseModel):
+    """One stream of audio or video within a recording."""
+
+    id: str = Field(description="Track ID, unique within the recording")
+    kind: TrackKind = Field(description="Whether the track is video or audio")
+    role: Optional[str] = Field(
+        default=None,
+        description="What the track shows or hears, e.g. `screen`, `camera`, `mic`",
+    )
+    clock: str = Field(
+        default=CLIENT_CLOCK,
+        description="Name of the clock the track's timestamps are in",
+    )
+
+
+class RecordingPart(BaseModel):
+    """One media file of a recording.
+
+    A recording delivered whole is a single part; one sent in chunks, or
+    interrupted and resumed, is several. A file may carry more than one track
+    (video with its audio).
+    """
+
+    index: int = Field(description="Position of the part within the recording")
+    path: str = Field(description="Where the file is stored")
+    track_ids: list[str] = Field(description="Tracks the file carries")
+    start: float = Field(description="Session time of the file's first frame")
+    duration: Optional[float] = Field(
+        default=None, description="Length of the file in seconds, once known"
+    )
+
+
+class InReviewEvent(BaseModel):
+    """The version in review changed at a point in the recording."""
+
+    session_time: float = Field(
+        description="When it changed, in seconds since the recording began"
+    )
+    playlist_id: Optional[str] = Field(
+        default=None, description="Playlist holding the version; null when cleared"
+    )
+    version_id: Optional[str] = Field(
+        default=None,
+        description="Version that came into review; null when in-review was cleared",
+    )
+    clock: str = Field(description="Name of the clock the change was timed on")
+    source_time: float = Field(
+        description="When it changed on that clock, as seconds since the Unix epoch"
+    )
+    received_at: datetime = Field(description="When DNA received the change")
+
+
+class RecordingSession(BaseModel):
+    """One audio/video recording of a review, linked to a DNA session."""
+
+    model_config = ConfigDict(
+        populate_by_name=True,
+        json_schema_extra={
+            "examples": [
+                {
+                    "_id": "67f0c31be4b0a1b2c3d4e901",
+                    "session_id": "67f0c31be4b0a1b2c3d4e701",
+                    "source": "rv",
+                    "state": "recording",
+                    "t0": "2026-10-14T17:00:00Z",
+                    "started_by": "ada@example.com",
+                    "clocks": {
+                        "server": {
+                            "anchors": [
+                                {"source_time": 1791997200.0, "session_time": 0.0}
+                            ]
+                        }
+                    },
+                    "tracks": [{"id": "screen", "kind": "video", "role": "screen"}],
+                    "parts": [],
+                    "events": [
+                        {
+                            "session_time": 0.0,
+                            "playlist_id": "45",
+                            "version_id": "6990",
+                            "clock": "server",
+                            "source_time": 1791997200.0,
+                            "received_at": "2026-10-14T17:00:00Z",
+                        }
+                    ],
+                    "duration": None,
+                    "error": None,
+                }
+            ]
+        },
+    )
+
+    id: str = Field(alias="_id", description="Recording session ID")
+    session_id: str = Field(description="DNA session the recording belongs to")
+    source: str = Field(
+        description="What is sending the recording, e.g. `rv`. A label only: "
+        "DNA treats every source alike."
+    )
+    state: RecordingState = Field(description="Where the recording is in its life")
+    t0: datetime = Field(description="When the recording began, on DNA's clock")
+    started_by: str = Field(description="Email of the user who started it")
+    clocks: dict[str, ClockMapping] = Field(
+        default_factory=dict,
+        description="Each sender clock's mapping onto the session timeline, by name",
+    )
+    tracks: list[RecordingTrack] = Field(
+        default_factory=list, description="Audio and video tracks of the recording"
+    )
+    parts: list[RecordingPart] = Field(
+        default_factory=list, description="Media files received so far"
+    )
+    events: list[InReviewEvent] = Field(
+        default_factory=list,
+        description="In-review changes during the recording, in arrival order",
+    )
+    duration: Optional[float] = Field(
+        default=None,
+        description="Length of the recording in seconds. Null until it is stopped.",
+    )
+    error: Optional[str] = Field(
+        default=None, description="Why the recording failed, when it has"
+    )
+    created_at: Optional[datetime] = Field(default=None, description="Creation time")
+    updated_at: Optional[datetime] = Field(default=None, description="Last update time")
+
+
+class RecordingTrackRequest(BaseModel):
+    """A track the sender intends to deliver."""
+
+    id: str = Field(description="Track ID, unique within the recording")
+    kind: TrackKind = Field(description="Whether the track is video or audio")
+    role: Optional[str] = Field(
+        default=None,
+        description="What the track shows or hears, e.g. `screen`, `camera`, `mic`",
+    )
+
+
+class CreateRecordingSessionRequest(BaseModel):
+    """Start a recording session on a DNA session."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "source": "rv",
+                    "client_started_at": "2026-10-14T17:00:00.250Z",
+                    "tracks": [
+                        {"id": "screen", "kind": "video", "role": "screen"},
+                        {"id": "mic", "kind": "audio", "role": "mic"},
+                    ],
+                }
+            ]
+        }
+    )
+
+    source: str = Field(
+        min_length=1,
+        max_length=64,
+        description="What is sending the recording, e.g. `rv`",
+    )
+    client_started_at: Optional[datetime] = Field(
+        default=None,
+        description="When the sender began recording, on the sender's own "
+        "clock. Send it when the sender will also time in-review changes and "
+        "media on that clock, so DNA never has to reconcile it with its own. "
+        "Omit it to have DNA time everything on arrival.",
+    )
+    tracks: list[RecordingTrackRequest] = Field(
+        default_factory=list, description="Tracks the sender intends to deliver"
+    )
+
+    @model_validator(mode="after")
+    def _track_ids_are_unique(self) -> "CreateRecordingSessionRequest":
+        ids = [track.id for track in self.tracks]
+        if len(set(ids)) != len(ids):
+            raise ValueError("Track IDs must be unique within a recording")
+        return self
+
+
+class StopRecordingSessionRequest(BaseModel):
+    """Stop a recording session."""
+
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"occurred_at": "2026-10-14T17:42:10.500Z"}]}
+    )
+
+    occurred_at: Optional[datetime] = Field(
+        default=None,
+        description="When recording stopped, on the sender's clock. Used only "
+        "when the recording was started with `client_started_at`; otherwise "
+        "DNA uses the time the request arrives.",
+    )

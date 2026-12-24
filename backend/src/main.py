@@ -110,6 +110,11 @@ from dna.models import (
     Version,
 )
 from dna.models.entity import ENTITY_MODELS, EntityBase
+from dna.models.recording_session import (
+    CreateRecordingSessionRequest,
+    RecordingSession,
+    StopRecordingSessionRequest,
+)
 from dna.models.transcription import (
     DEFAULT_TRANSCRIPTION_LANGUAGE,
     MeetingMode,
@@ -122,6 +127,13 @@ from dna.prodtrack_providers.prodtrack_provider_base import (
     get_prodtrack_provider,
 )
 from dna.qc.qc_runner import run_qc_checks_for_draft
+from dna.recording import av_recording_enabled
+from dna.recording.service import (
+    RecordingConflictError,
+    log_in_review_change,
+    start_recording,
+    stop_recording,
+)
 from dna.session_providers.session_provider_base import (
     SessionProviderBase,
     get_session_provider,
@@ -286,6 +298,14 @@ tags_metadata = [
             "External review sessions from the session provider, and the "
             "playlists DNA has linked to each session. Routes return 404 when "
             "SESSION_PROVIDER is none."
+        ),
+    },
+    {
+        "name": "Recording",
+        "description": (
+            "Audio/video recordings of a review, sent to DNA by a review tool "
+            "and cut into one clip per version reviewed. Routes return 404 "
+            "unless `DNA_ENABLE_AV_RECORDING=true`."
         ),
     },
     {
@@ -696,6 +716,8 @@ async def websocket_endpoint(websocket: WebSocket):
     - bot.status_changed: Bot status updates
     - transcription.completed / transcription.error: Transcription lifecycle events
     - session.in_review_changed: Session in-review version or pin state changed
+    - recording.status_changed: A recording of a session started, stopped or
+      failed (`recording_id`, `session_id`, `state`, `error`)
     - segment.updated: A user edited or reverted a stored transcript segment
       (`playlist_id`, `version_id`, `segment`)
     - speakers.renamed: A speaker was renamed across a session's segments
@@ -2268,7 +2290,9 @@ async def update_session_playlists(
     description=(
         "Update the session in-review playlist/version/pin. While pinned, "
         "moving or clearing in-review returns 409 unless the same request "
-        "sets in_review_pinned to false. Broadcasts session.in_review_changed."
+        "sets in_review_pinned to false. Broadcasts session.in_review_changed. "
+        "While the session is being recorded, each change is also logged to "
+        "the recording."
     ),
     response_model=Session,
     responses=error_responses(404, 409),
@@ -2323,6 +2347,8 @@ async def update_session_in_review(
             "in_review_pinned": updated.in_review_pinned,
         },
     )
+    if av_recording_enabled():
+        await log_in_review_change(storage, updated, data.occurred_at)
     return updated
 
 
@@ -2362,6 +2388,125 @@ async def update_session_transcription(
     if updated is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return updated
+
+
+# -----------------------------------------------------------------------------
+# Recording endpoints
+# -----------------------------------------------------------------------------
+
+
+def _require_av_recording() -> None:
+    if not av_recording_enabled():
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+async def _require_recording(
+    storage: StorageProviderBase, recording_id: str
+) -> RecordingSession:
+    recording = await storage.get_recording_session(recording_id)
+    if recording is None:
+        raise HTTPException(status_code=404, detail="Recording not found")
+    return recording
+
+
+@app.post(
+    "/sessions/{session_id}/recordings",
+    tags=["Recording"],
+    summary="Start a recording of a session",
+    description=(
+        "Start a recording session on a DNA session. The sender captures the "
+        "media itself and delivers it later; from here on, every in-review "
+        "change on the session is logged to the recording so it can be cut "
+        "into one clip per version. Returns 409 if the session is already "
+        "being recorded. Broadcasts recording.status_changed."
+    ),
+    response_model=RecordingSession,
+    status_code=201,
+    responses=error_responses(404, 409),
+)
+async def create_recording_session(
+    session_id: str,
+    request: CreateRecordingSessionRequest,
+    storage: StorageProviderDep,
+    current_user: CurrentUserDep,
+) -> RecordingSession:
+    """Start recording a DNA session."""
+    _require_av_recording()
+    dna_session = await _require_dna_session(storage, session_id)
+    try:
+        return await start_recording(storage, dna_session, request, current_user)
+    except RecordingConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@app.get(
+    "/sessions/{session_id}/recordings",
+    tags=["Recording"],
+    summary="List a session's recordings",
+    description="Recording sessions of a DNA session, oldest first.",
+    response_model=list[RecordingSession],
+    responses=error_responses(404),
+)
+async def get_recording_sessions(
+    session_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> list[RecordingSession]:
+    """List the recordings of a DNA session."""
+    _require_av_recording()
+    await _require_dna_session(storage, session_id)
+    return await storage.get_recording_sessions_for_session(session_id)
+
+
+@app.get(
+    "/recordings/{recording_id}",
+    tags=["Recording"],
+    summary="Get a recording",
+    description=(
+        "One recording session with its state, tracks and the log of "
+        "in-review changes made while it was recording."
+    ),
+    response_model=RecordingSession,
+    responses=error_responses(404),
+)
+async def get_recording_session(
+    recording_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> RecordingSession:
+    """Get a recording session by ID."""
+    _require_av_recording()
+    return await _require_recording(storage, recording_id)
+
+
+@app.post(
+    "/recordings/{recording_id}/stop",
+    tags=["Recording"],
+    summary="Stop a recording",
+    description=(
+        "Stop a recording session. It then waits for its media. Returns 409 "
+        "if it has already been stopped. Broadcasts recording.status_changed."
+    ),
+    response_model=RecordingSession,
+    responses=error_responses(404, 409),
+)
+async def stop_recording_session(
+    recording_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+    request: Optional[StopRecordingSessionRequest] = None,
+) -> RecordingSession:
+    """Stop a recording session."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    try:
+        return await stop_recording(
+            storage, recording, request.occurred_at if request else None
+        )
+    except RecordingConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
 
 
 # -----------------------------------------------------------------------------
