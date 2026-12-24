@@ -1,7 +1,7 @@
 import styled from 'styled-components';
 import { Checkbox, Flex, Text } from '@radix-ui/themes';
 import type { RecordingClip } from '@dna/core';
-import { useRecordingClipThumbnail } from '../hooks/useRecordings';
+import { ClipStrip, ClipThumbnail } from './RecordingClipThumbnail';
 import { formatClipDuration, unpublishedClips } from './recordingText';
 
 const Row = styled.div`
@@ -11,58 +11,9 @@ const Row = styled.div`
   padding: 6px 0 4px;
 `;
 
-const Strip = styled.ul`
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 0;
-  padding: 0 0 0 24px;
-  list-style: none;
+const Strip = styled(ClipStrip)`
+  padding-left: 24px;
 `;
-
-const Frame = styled.li<{ $dimmed: boolean }>`
-  position: relative;
-  width: 112px;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  border-radius: 4px;
-  background: var(--gray-4);
-  opacity: ${({ $dimmed }) => ($dimmed ? 0.5 : 1)};
-
-  img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-`;
-
-const Length = styled.span`
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: rgba(0, 0, 0, 0.7);
-  color: white;
-  font-size: 11px;
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
-`;
-
-/** One clip's frame with its length; a plain tile if there is no frame. */
-function ClipThumbnail({ clip }: { clip: RecordingClip }) {
-  const { data: url } = useRecordingClipThumbnail(clip);
-  const label = `Clip ${clip.clip_index}${
-    clip.published ? ', already published' : ''
-  }`;
-  return (
-    <Frame $dimmed={clip.published} title={clip.name} aria-label={label}>
-      {url && <img src={url} alt="" />}
-      <Length>{formatClipDuration(clip.duration)}</Length>
-    </Frame>
-  );
-}
 
 interface VersionRecordingRowProps {
   /** Every recording clip of the version; the row is hidden when empty. */
@@ -122,7 +73,12 @@ export function VersionRecordingRow({
         {clips.map((clip) => (
           <ClipThumbnail
             key={`${clip.recording_id}-${clip.clip_index}`}
-            clip={clip}
+            recordingId={clip.recording_id}
+            versionId={clip.version_id}
+            clipIndex={clip.clip_index}
+            duration={clip.duration}
+            name={clip.name}
+            published={clip.published}
           />
         ))}
       </Strip>

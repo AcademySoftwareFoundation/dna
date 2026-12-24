@@ -12,6 +12,7 @@ import type {
 } from '@dna/core';
 import { apiHandler } from '../api';
 import { useEventSubscription } from './useDNAEvents';
+import { useFeatureFlags } from '../contexts';
 
 const NO_CLIPS: VersionRecordingClips[] = [];
 const NO_RECORDINGS: RecordingSession[] = [];
@@ -32,20 +33,25 @@ export function useRecordingConfig() {
 
 /** Recording clips of each version on a playlist that has any. */
 export function usePlaylistRecordingClips(playlistId: string | null) {
+  const { recordingEnabled } = useFeatureFlags();
+  const enabled = playlistId != null && recordingEnabled;
   const { data = NO_CLIPS, ...rest } = useQuery<VersionRecordingClips[]>({
     queryKey: ['playlistRecordingClips', playlistId],
     queryFn: () => apiHandler.getPlaylistRecordingClips(playlistId!),
-    enabled: playlistId != null,
+    enabled,
     retry: false,
   });
-  return { data, ...rest };
+  // Not the cached list: turning recording off hides clips at once.
+  return { data: enabled ? data : NO_CLIPS, ...rest };
 }
 
 /**
  * Object URL of a clip's thumbnail; undefined while loading or if there is
  * none. Kept for the life of the page: a clip's frame never changes.
  */
-export function useRecordingClipThumbnail(clip: RecordingClip) {
+export function useRecordingClipThumbnail(
+  clip: Pick<RecordingClip, 'recording_id' | 'version_id' | 'clip_index'>
+) {
   return useQuery<string>({
     queryKey: [
       'recordingClipThumbnail',
@@ -80,7 +86,8 @@ export function usePublishRecording() {
 export function useSessionRecordings(sessionId: string | null | undefined) {
   const queryClient = useQueryClient();
   const { data: config } = useRecordingConfig();
-  const enabled = Boolean(sessionId) && config != null;
+  const { recordingEnabled } = useFeatureFlags();
+  const enabled = Boolean(sessionId) && config != null && recordingEnabled;
 
   const { data = NO_RECORDINGS, ...rest } = useQuery<RecordingSession[]>({
     queryKey: ['sessionRecordings', sessionId],
@@ -108,7 +115,7 @@ export function useSessionRecordings(sessionId: string | null | undefined) {
     { enabled }
   );
 
-  return { data, ...rest };
+  return { data: enabled ? data : NO_RECORDINGS, ...rest };
 }
 
 export function useRetryRecordingCut(sessionId: string | null | undefined) {

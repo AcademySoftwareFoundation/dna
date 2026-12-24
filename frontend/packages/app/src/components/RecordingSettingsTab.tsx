@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Button, Flex, Text, TextField } from '@radix-ui/themes';
+import { Button, Flex, Switch, Text, TextField } from '@radix-ui/themes';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { RecordingConfig } from '@dna/core';
 import { apiHandler } from '../api';
+import { useFeatureFlags } from '../contexts';
 
 /** The reason the server gave for refusing a location, if it gave one. */
 function refusalReason(error: unknown): string {
@@ -45,11 +46,39 @@ export function RecordingSettingsTab({
     },
   });
 
+  const { recordingEnabled, recordingLocked, setRecordingEnabled } =
+    useFeatureFlags();
+
   const trimmed = folder.trim();
   const changed = trimmed !== saved;
 
   return (
     <Flex direction="column" gap="3">
+      <Flex
+        align="center"
+        justify="between"
+        gap="4"
+        pb="3"
+        style={{ borderBottom: '1px solid var(--gray-a5)' }}
+      >
+        <div>
+          <Text as="label" htmlFor="recording-enabled" size="2" weight="bold">
+            Enable Feature
+          </Text>
+          <Text as="p" size="1" color="gray">
+            Show recording status and offer recording clips when publishing
+            {recordingLocked
+              ? `. ${recordingEnabled ? 'Enabled' : 'Disabled'} by pipeline configuration.`
+              : ''}
+          </Text>
+        </div>
+        <Switch
+          id="recording-enabled"
+          checked={recordingEnabled}
+          disabled={recordingLocked}
+          onCheckedChange={setRecordingEnabled}
+        />
+      </Flex>
       <div>
         <Text as="label" htmlFor="recording-folder" size="2" weight="medium">
           Recording location
@@ -68,6 +97,7 @@ export function RecordingSettingsTab({
           style={{ flex: 1 }}
           value={folder}
           placeholder={config.root}
+          disabled={!recordingEnabled}
           onChange={(e) => {
             setFolder(e.target.value);
             mutation.reset();

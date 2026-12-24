@@ -13,7 +13,25 @@ function settings(recording_folder: string): UserSettings {
 
 describe('RecordingSettingsTab', () => {
   afterEach(() => {
+    localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it('turns the feature off and on, and remembers it', async () => {
+    vi.spyOn(apiHandler, 'getUserSettings').mockResolvedValue(settings(''));
+    render(<RecordingSettingsTab userEmail="u@test.com" config={config} />);
+
+    const toggle = screen.getByRole('switch', { name: 'Enable Feature' });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+
+    expect(toggle).not.toBeChecked();
+    expect(localStorage.getItem('dna-recording-enabled')).toBe('false');
+    expect(screen.getByLabelText('Recording location')).toBeDisabled();
+
+    await userEvent.click(toggle);
+    expect(localStorage.getItem('dna-recording-enabled')).toBe('true');
+    expect(screen.getByLabelText('Recording location')).toBeEnabled();
   });
 
   it('loads the saved location and saves a new one', async () => {

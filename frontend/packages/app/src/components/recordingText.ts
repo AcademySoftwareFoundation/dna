@@ -67,3 +67,8 @@ export function describeRecording(recording: RecordingSession): Described {
     }
   }
 }
+
+/** The reviewed version's name, taken from the front of a clip's name. */
+export function clipVersionName(clipName: string): string {
+  return clipName.split('_recording_')[0];
+}
