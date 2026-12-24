@@ -167,6 +167,52 @@ class TestSegmentRecording:
 
         assert cuts[0][1:3] == (1.0, 8.0)
 
+    async def test_media_that_starts_a_moment_late_trims_the_first_clip(
+        self, tmp_path, cuts
+    ):
+        """A sender announces the recording before its first frame exists."""
+        recording = make_recording(
+            tmp_path,
+            parts=[
+                {
+                    "index": 0,
+                    "path": str(tmp_path / "full.mp4"),
+                    "track_ids": ["screen"],
+                    "start": 0.212,
+                    "duration": 11.788,
+                }
+            ],
+        )
+
+        result = await segment_recording(OneRecordingStorage(recording), recording)
+
+        assert result.state == RecordingState.READY, result.error
+        # Version 100 was in review from 0 to 4: cut from the file's first frame.
+        assert cuts[0][1:3] == (0.0, pytest.approx(3.788))
+        assert result.segments[0].start == 0.212
+        assert result.segments[0].end == 4.0
+        # Later clips are placed against the late start as before.
+        assert cuts[1][1:3] == (pytest.approx(3.788), 5.0)
+
+    async def test_media_that_starts_too_late_still_fails(self, tmp_path, cuts):
+        recording = make_recording(
+            tmp_path,
+            parts=[
+                {
+                    "index": 0,
+                    "path": str(tmp_path / "full.mp4"),
+                    "track_ids": ["screen"],
+                    "start": 2.5,
+                    "duration": 9.5,
+                }
+            ],
+        )
+
+        result = await segment_recording(OneRecordingStorage(recording), recording)
+
+        assert result.state == RecordingState.FAILED
+        assert "no media" in result.error
+
     async def test_media_shorter_than_the_recording_limits_the_last_clip(
         self, tmp_path, cuts
     ):

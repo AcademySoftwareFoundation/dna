@@ -29,6 +29,10 @@ from dna.storage_providers.storage_provider_base import StorageProviderBase
 
 logger = logging.getLogger(__name__)
 
+# How long after a span begins its media may start and still be cut. Covers
+# the gap between a sender announcing a recording and its first frame.
+MEDIA_LEAD_TOLERANCE_SECONDS = 2.0
+
 
 class SegmentError(Exception):
     """The recording cannot be cut; the message is safe to show a user."""
@@ -62,16 +66,25 @@ async def _video_parts(recording: RecordingSession) -> list[RecordingPart]:
     return measured
 
 
-def _part_for(span: Span, parts: list[RecordingPart]) -> RecordingPart:
-    """The file a span is cut from."""
+def _part_for(span: Span, parts: list[RecordingPart]) -> tuple[RecordingPart, float]:
+    """The file a span is cut from, and where in the recording the cut starts.
+
+    That is the span's own start, except when the media begins a moment after
+    it: a sender says a recording has started before its first frame exists,
+    so the version in review at the start is always slightly ahead of the
+    video. Such a span starts with the media instead.
+    """
     for part in parts:
-        if part.start <= span.start < part.start + part.duration:
+        start = span.start
+        if 0 < part.start - start <= MEDIA_LEAD_TOLERANCE_SECONDS:
+            start = part.start
+        if part.start <= start < part.start + part.duration:
             if span.end > part.start + part.duration + 0.001:
                 raise SegmentError(
                     "A clip would run across two media files, which is not "
                     "supported yet"
                 )
-            return part
+            return part, start
     raise SegmentError("Part of the recording has no media")
 
 
@@ -90,16 +103,16 @@ async def _cut_all(
 
     segments = []
     for span in compute_spans(recording.events, duration, min_span_seconds()):
-        part = _part_for(span, parts)
+        part, start = _part_for(span, parts)
         label = version_labels.get(span.version_id) or f"version-{span.version_id}"
         dest = folder / clip_filename(label, started, span.clip_index)
-        await ffmpeg.cut(Path(part.path), span.start - part.start, span.duration, dest)
+        await ffmpeg.cut(Path(part.path), start - part.start, span.end - start, dest)
         segments.append(
             RecordingSegment(
                 playlist_id=span.playlist_id,
                 version_id=span.version_id,
                 clip_index=span.clip_index,
-                start=span.start,
+                start=start,
                 end=span.end,
                 name=clip_name(label, started, span.clip_index),
                 path=str(dest),
