@@ -5,7 +5,12 @@ from unittest import mock
 
 import pytest
 
-from dna.in_review_history import MAX_CHANGES, changed_history, in_review_during
+from dna.in_review_history import (
+    MAX_CHANGES,
+    changed_history,
+    in_review_during,
+    split_by_in_review,
+)
 from dna.models.session import InReviewChange, Session
 from dna.transcription_service import TranscriptionService
 
@@ -149,6 +154,99 @@ class TestInReviewDuring:
         )
 
 
+TWO_SHOTS = (
+    "This one is looking solid. Move forward in this direction. "
+    "Okay, so the pink guy. This is great. I like the material here."
+)
+
+
+class TestSplitting:
+    def _split(self, start, end, text=TWO_SHOTS, history=None, **extra):
+        segment = {**_segment("u:1", start, end, text), **extra}
+        parts = split_by_in_review(session("B", history or A_THEN_B), segment)
+        return segment, parts
+
+    def test_a_line_across_a_change_is_cut_at_the_nearest_sentence_end(self):
+        # The change is 45% of the way through; the sentence ends at 48%.
+        segment, parts = self._split(12, 52, start_time=100.0, end_time=140.0)
+        (first_pair, first), (second_pair, second) = parts
+        assert (first_pair, second_pair) == (("45", "A"), ("45", "B"))
+        assert first["text"] == (
+            "This one is looking solid. Move forward in this direction."
+        )
+        assert second["text"] == (
+            "Okay, so the pink guy. This is great. I like the material here."
+        )
+        assert (first["segment_id"], second["segment_id"]) == ("u:1", "u:1~1")
+        assert first["absolute_start_time"] == segment["absolute_start_time"]
+        assert first["absolute_end_time"] == second["absolute_start_time"] == iso(30)
+        assert second["absolute_end_time"] == segment["absolute_end_time"]
+        assert (first["start_time"], first["end_time"]) == (100.0, 118.0)
+        assert (second["start_time"], second["end_time"]) == (118.0, 140.0)
+        assert segment["text"] == TWO_SHOTS  # the segment given is left alone
+
+    def test_without_a_sentence_end_nearby_it_is_cut_between_words(self):
+        text = "one two three four five six seven eight nine ten"
+        _, parts = self._split(20, 40, text)
+        assert [part["text"] for _, part in parts] == [
+            "one two three four five",
+            "six seven eight nine ten",
+        ]
+
+    def test_a_line_that_only_just_crosses_a_change_stays_whole(self):
+        segment, parts = self._split(29, 52)
+        assert parts == [(("45", "B"), segment)]
+        assert parts[0][1] is segment
+        segment, parts = self._split(5, 33)
+        assert parts == [(("45", "A"), segment)]
+
+    def test_a_line_within_one_version_stays_whole(self):
+        segment, parts = self._split(31, 60)
+        assert parts == [(("45", "B"), segment)]
+
+    def test_a_line_across_several_changes_gets_a_part_for_each(self):
+        history = [change("A", None), change("B", at(30)), change("C", at(50))]
+        text = "First shot notes here. Second shot notes here. Third shot notes here."
+        _, parts = self._split(10, 70, text, history)
+        assert [(pair[1], part["text"]) for pair, part in parts] == [
+            ("A", "First shot notes here."),
+            ("B", "Second shot notes here."),
+            ("C", "Third shot notes here."),
+        ]
+        assert [part["segment_id"] for _, part in parts] == ["u:1", "u:1~1", "u:1~2"]
+
+    def test_a_version_skipped_past_gets_no_part(self):
+        history = [
+            change("A", None),
+            change("skipped", at(30)),
+            change("B", at(31)),
+        ]
+        _, parts = self._split(12, 52, history=history)
+        assert [pair[1] for pair, _ in parts] == ["A", "B"]
+        # Flicking away and straight back is no change at all.
+        history = [change("A", None), change("B", at(30)), change("A", at(31))]
+        segment, parts = self._split(12, 52, history=history)
+        assert [part for _, part in parts] == [segment]
+
+    def test_what_cannot_be_split_stays_whole(self):
+        for start, end, text in (
+            (12, 52, "oneword"),
+            (12, 16, TWO_SHOTS),  # too short to have two parts
+            (12, 12, TWO_SHOTS),
+        ):
+            segment, parts = self._split(start, end, text)
+            assert [part for _, part in parts] == [segment]
+        segment = _segment("u:1", 12, 52, TWO_SHOTS)
+        assert split_by_in_review(session("B"), segment)[0][1] is segment
+        segment["absolute_end_time"] = "garbled"
+        assert split_by_in_review(session("B", A_THEN_B), segment)[0][1] is segment
+
+    def test_a_time_with_nothing_in_review_counts_as_the_current_version(self):
+        history = [change("A", None), change(None, at(30)), change("B", at(60))]
+        _, parts = self._split(12, 52, history=history)
+        assert [pair for pair, _ in parts] == [("45", "A"), ("45", "B")]
+
+
 def _segment(segment_id, start, end, text="words"):
     return {
         "segment_id": segment_id,
@@ -225,3 +323,36 @@ class TestStoring:
             for call in service.event_publisher.ws_manager.broadcast.call_args_list
         ]
         assert versions == ["B", "A"]
+
+    async def test_a_line_across_a_change_is_stored_as_a_part_under_each_version(
+        self, service
+    ):
+        stored = await _store(
+            service, session("B", A_THEN_B), [_segment("u:1", 12, 52, TWO_SHOTS)]
+        )
+        assert stored == 2
+        calls = service.storage_provider.upsert_segment.call_args_list
+        assert [
+            (c.kwargs["version_id"], c.kwargs["segment_id"], c.kwargs["data"].text)
+            for c in calls
+        ] == [
+            ("A", "u:1", "This one is looking solid. Move forward in this direction."),
+            (
+                "B",
+                "u:1~1",
+                "Okay, so the pink guy. This is great. I like the material here.",
+            ),
+        ]
+        envelopes = {
+            call.args[0]["version_id"]: call.args[0]["confirmed"]
+            for call in service.event_publisher.ws_manager.broadcast.call_args_list
+        }
+        assert [seg["segment_id"] for seg in envelopes["A"]] == ["u:1"]
+        assert [seg["segment_id"] for seg in envelopes["B"]] == ["u:1~1"]
+
+    async def test_segments_that_cannot_be_stored_are_still_broadcast(self, service):
+        nameless = {"text": "no id", "absolute_start_time": iso(2)}
+        await _store(service, session("B", A_THEN_B), [nameless])
+        service.storage_provider.upsert_segment.assert_not_called()
+        envelope = service.event_publisher.ws_manager.broadcast.call_args.args[0]
+        assert envelope["confirmed"] == [nameless]
