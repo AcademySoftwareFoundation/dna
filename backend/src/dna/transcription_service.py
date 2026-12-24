@@ -6,6 +6,8 @@ from typing import Any
 
 from dna.audio_recordings import AudioRecordingManager
 from dna.events import EventPublisher, EventType, get_event_publisher
+from dna.in_review_history import in_review_during
+from dna.models.session import Session
 from dna.models.stored_segment import StoredSegmentCreate
 from dna.models.transcription import MeetingMode
 from dna.storage_providers.storage_provider_base import (
@@ -285,6 +287,7 @@ class TranscriptionService:
             pending=pending,
             ts=ts,
             session_id=dna_session.id,
+            in_review=dna_session,
             speaker_renames=getattr(dna_session, "speaker_renames", None),
         )
 
@@ -338,6 +341,7 @@ class TranscriptionService:
                 pending=pending,
                 ts=ts,
                 session_id=dna_session.id,
+                in_review=dna_session,
                 speaker_renames=getattr(dna_session, "speaker_renames", None),
             )
 
@@ -441,8 +445,15 @@ class TranscriptionService:
         ts: Any,
         session_id: str | None = None,
         speaker_renames: list[Any] | None = None,
+        in_review: Session | None = None,
     ) -> int:
         """Upsert confirmed segments and broadcast the flat transcript envelope.
+
+        ``playlist_id`` and ``version_id`` are what is in review now. Given
+        the session as ``in_review``, each confirmed segment is filed under
+        the version that was in review while it was spoken, which is an
+        earlier one when the review moved on before the segment arrived.
+        Those segments are broadcast in an envelope of their own.
 
         ``speaker_renames`` are the session's "apply to all" rules. Confirmed
         segments are renamed when stored; the frame speaker and pending
@@ -468,6 +479,9 @@ class TranscriptionService:
             ]
 
         stored = 0
+        # Confirmed segments by the (playlist, version) they are filed under.
+        current = (playlist_id, version_id)
+        filed: dict[tuple[str, str], list[dict[str, Any]]] = {current: []}
 
         for seg in confirmed:
             segment_id = seg.get("segment_id")
@@ -491,6 +505,15 @@ class TranscriptionService:
                 except ValueError:
                     pass
 
+            seg_playlist_id, seg_version_id = current
+            if in_review is not None:
+                spoken = in_review_during(
+                    in_review, absolute_start_time, seg.get("absolute_end_time")
+                )
+                if spoken[0] and spoken[1]:
+                    seg_playlist_id, seg_version_id = spoken
+            filed.setdefault((seg_playlist_id, seg_version_id), []).append(seg)
+
             segment_create = StoredSegmentCreate(
                 segment_id=segment_id,
                 text=text,
@@ -509,8 +532,8 @@ class TranscriptionService:
                 if renames:
                     upsert_kwargs["speaker_renames"] = speaker_renames
                 result = await self.storage_provider.upsert_segment(
-                    playlist_id=playlist_id,
-                    version_id=version_id,
+                    playlist_id=seg_playlist_id,
+                    version_id=seg_version_id,
                     segment_id=segment_id,
                     data=segment_create,
                     **upsert_kwargs,
@@ -533,19 +556,27 @@ class TranscriptionService:
                 seg["edited_at"] = edited_at.isoformat()
                 seg["edited_by"] = stored_segment.edited_by
 
-        envelope: dict[str, Any] = {
-            "type": "transcript",
-            "speaker": speaker,
-            "confirmed": confirmed,
-            "pending": pending,
-            "playlist_id": playlist_id,
-            "version_id": version_id,
-            "ts": ts,
+        # Segments skipped above were never filed; they stay in the envelope
+        # for what is in review now, as they always have.
+        elsewhere = {
+            id(seg) for pair, segs in filed.items() if pair != current for seg in segs
         }
-        if session_id is not None:
-            envelope["session_id"] = session_id
-
-        await self.event_publisher.ws_manager.broadcast(envelope)
+        filed[current] = [seg for seg in confirmed if id(seg) not in elsewhere]
+        for (seg_playlist_id, seg_version_id), segments in filed.items():
+            is_current = (seg_playlist_id, seg_version_id) == current
+            envelope: dict[str, Any] = {
+                "type": "transcript",
+                "speaker": speaker,
+                "confirmed": segments,
+                # Text still being spoken belongs to what is in review now.
+                "pending": pending if is_current else [],
+                "playlist_id": seg_playlist_id,
+                "version_id": seg_version_id,
+                "ts": ts,
+            }
+            if session_id is not None:
+                envelope["session_id"] = session_id
+            await self.event_publisher.ws_manager.broadcast(envelope)
         return stored
 
     async def on_transcription_completed(self, payload: dict[str, Any]) -> None:

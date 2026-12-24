@@ -38,6 +38,22 @@ class ExternalSession(BaseModel):
     updated_at: Optional[datetime] = Field(default=None, description="Last update time")
 
 
+class InReviewChange(BaseModel):
+    """A version coming into review on a session."""
+
+    playlist_id: Optional[str] = Field(
+        default=None, description="Playlist of the version, null when cleared"
+    )
+    version_id: Optional[str] = Field(
+        default=None, description="Version that came into review, null when cleared"
+    )
+    since: Optional[datetime] = Field(
+        default=None,
+        description="When it came into review. Null for the version that was "
+        "already in review when changes were first recorded.",
+    )
+
+
 class Session(BaseModel):
     """DNA-owned review session (source of truth for in-review and transcription)."""
 
@@ -85,6 +101,12 @@ class Session(BaseModel):
     in_review_pinned: bool = Field(
         default=False,
         description="Whether the in-review version is pinned",
+    )
+    in_review_history: list[InReviewChange] = Field(
+        default_factory=list,
+        description="The most recent changes of the in-review version, oldest "
+        "first. Used to file a transcript line under the version that was in "
+        "review while it was spoken, not the one in review when it arrived.",
     )
     meeting_id: Optional[str] = Field(default=None, description="Associated meeting ID")
     platform: Optional[str] = Field(default=None, description="Meeting platform")

@@ -39,6 +39,7 @@ from dna.glossary_config import (
     get_default_glossary_global,
     inject_glossaries,
 )
+from dna.in_review_history import changed_history
 from dna.llm_providers.llm_provider_base import LLMProviderBase, get_llm_provider
 from dna.meeting_mode import (
     get_transcription_capabilities,
@@ -2395,6 +2396,9 @@ async def update_session_in_review(
         if data.in_review_pinned is not None:
             fields["in_review_pinned"] = data.in_review_pinned
 
+    history = changed_history(existing, fields)
+    if history is not None:
+        fields["in_review_history"] = history
     updated = await storage.update_session(session_id, fields) if fields else existing
     if updated is None:
         raise HTTPException(status_code=404, detail="Session not found")

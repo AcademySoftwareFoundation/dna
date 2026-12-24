@@ -1216,6 +1216,50 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "InReviewChange": {
+        "description": "A version coming into review on a session.",
+        "properties": {
+          "playlist_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Playlist of the version, null when cleared",
+            "title": "Playlist Id"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it came into review. Null for the version that was already in review when changes were first recorded.",
+            "title": "Since"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Version that came into review, null when cleared",
+            "title": "Version Id"
+          }
+        },
+        "title": "InReviewChange",
+        "type": "object"
+      },
       "InReviewEvent": {
         "description": "The version in review changed at a point in the recording.",
         "properties": {
@@ -3486,6 +3530,14 @@
             ],
             "description": "External provider session ID. Null for implicit playlist sessions.",
             "title": "External Id"
+          },
+          "in_review_history": {
+            "description": "The most recent changes of the in-review version, oldest first. Used to file a transcript line under the version that was in review while it was spoken, not the one in review when it arrived.",
+            "items": {
+              "$ref": "#/components/schemas/InReviewChange"
+            },
+            "title": "In Review History",
+            "type": "array"
           },
           "in_review_pinned": {
             "default": false,
