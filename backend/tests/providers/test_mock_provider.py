@@ -631,3 +631,19 @@ class TestMockProviderWrites:
     def test_add_version_to_playlist_missing_playlist_raises(self, mock_provider):
         with pytest.raises(ValueError, match="Playlist 999 not found"):
             mock_provider.add_version_to_playlist("999", "300")
+
+
+class TestMockPublishRecording:
+    """Mock provider can't write to SG; recording publishing must say so."""
+
+    def test_recording_methods_raise_with_user_facing_message(self, tmp_path):
+        db_path = tmp_path / "mock.db"
+        _create_seeded_db(db_path)
+        provider = MockProdtrackProvider(db_path=db_path)
+
+        with pytest.raises(NotImplementedError, match="live ShotGrid connection"):
+            provider.publish_recording_clip(project_id=1, name="clip", path="/c.mp4")
+        with pytest.raises(NotImplementedError, match="live ShotGrid connection"):
+            provider.link_recording_clip(
+                entity_type="CustomEntity01", entity_id="1", clip_version_id="2"
+            )

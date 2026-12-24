@@ -107,6 +107,19 @@ class RecordingSegment(BaseModel):
     end: float = Field(description="Session time the clip ends at")
     name: str = Field(description="Name of the clip, without a file extension")
     path: str = Field(description="Where the clip is stored")
+    published_version_id: Optional[str] = Field(
+        default=None,
+        description="ID of the version the clip was uploaded to in the "
+        "tracking system. Null until it is published.",
+    )
+    published_entity_id: Optional[str] = Field(
+        default=None,
+        description="ID of the transcript row the clip is linked from in the "
+        "tracking system. Null until it is linked.",
+    )
+    published_at: Optional[datetime] = Field(
+        default=None, description="When the clip was published"
+    )
 
 
 class InReviewEvent(BaseModel):
@@ -330,4 +343,88 @@ class RecordedInReviewChangesRequest(BaseModel):
 
     events: list[RecordedInReviewChange] = Field(
         min_length=1, max_length=1000, description="The changes, in any order"
+    )
+
+
+class RecordingClip(BaseModel):
+    """A recording clip of a version, as listed for clients."""
+
+    recording_id: str = Field(description="Recording session the clip was cut from")
+    name: str = Field(description="Name of the clip, without a file extension")
+    clip_index: int = Field(
+        description="Which visit to the version within its recording, from 1"
+    )
+    duration: float = Field(description="Length of the clip in seconds")
+    published: bool = Field(
+        description="Whether the clip is in the tracking system and linked"
+    )
+    published_version_id: Optional[str] = Field(
+        default=None, description="ID of the clip's version in the tracking system"
+    )
+
+
+class VersionRecordingClips(BaseModel):
+    """The recording clips of one version on a playlist."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "version_id": "6990",
+                    "clips": [
+                        {
+                            "recording_id": "67f0c31be4b0a1b2c3d4e901",
+                            "name": "mk020_0010_comp_v003_recording_"
+                            "2026-10-14_170000_clip01",
+                            "clip_index": 1,
+                            "duration": 184.5,
+                            "published": False,
+                            "published_version_id": None,
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+
+    version_id: str = Field(description="Version the clips are of")
+    clips: list[RecordingClip] = Field(description="The clips, oldest first")
+
+
+class PublishRecordingRequest(BaseModel):
+    """Request to publish a version's recording clips."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{"version_id": "6990"}]})
+
+    version_id: str = Field(description="Version whose clips to publish")
+
+
+class PublishRecordingResponse(BaseModel):
+    """Response from the publish-recording endpoint."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "entity_id": "312",
+                    "outcome": "published",
+                    "published_count": 2,
+                    "skipped_count": 0,
+                    "clip_version_ids": ["9120", "9121"],
+                }
+            ]
+        }
+    )
+
+    entity_id: str = Field(
+        description="ID of the transcript row the clips are linked from"
+    )
+    outcome: str = Field(
+        description="`published` when at least one clip was sent, `skipped` "
+        "when every clip had been published already"
+    )
+    published_count: int = Field(description="Clips published by this request")
+    skipped_count: int = Field(description="Clips that had been published already")
+    clip_version_ids: list[str] = Field(
+        description="IDs of the version's clip versions in the tracking system"
     )

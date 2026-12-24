@@ -138,3 +138,68 @@ script must also be allowed to act on behalf of other users.
 If the transcript publish fails, the backend log has ShotGrid's error. The
 usual causes are a misspelled field code, a missing `sg_platform` list value,
 or a missing permission.
+
+---
+
+## Recordings (optional)
+
+DNA can also publish audio/video recordings of a review: one clip for each
+time a version was in review. This is off unless the backend has
+`DNA_ENABLE_AV_RECORDING=true`. With it off, nothing in this section applies
+and DNA never reads or writes the field below.
+
+Recordings use the **same custom entity as transcripts**. Each row then holds
+both what was said about a version and the clips of it being reviewed, so
+studios that record often rename the entity's display name from "Transcript"
+to "Recording". The API name, and `SHOTGRID_TRANSCRIPT_ENTITY`, stay the same.
+
+### Add the recordings field
+
+On the transcript custom entity, create:
+
+| Field code | Type | Points to | Written by DNA |
+|------------|------|-----------|----------------|
+| `sg_versions` | Multi-entity | Version | The clip Versions of the row's version |
+
+The field code must be `sg_versions`; the display name (for example
+"Recording") is up to you.
+
+### What DNA writes
+
+When a user publishes a version's recording:
+
+- **Each clip becomes a Version** named
+  `<reviewed version code>_recording_<YYYY-MM-DD>_<HHMMSS>_clip01`, with the
+  clip uploaded as its movie. The date and time are when the recording started,
+  in UTC. A version reviewed twice in one recording gets `clip01` and `clip02`.
+- **The clip Version has a project and an author and nothing else.** It is not
+  linked to the Shot or to the reviewed Version. The row's
+  `sg_version_in_review` carries that link.
+- **The clip Version is added to the row's `sg_versions`.** Clips already there
+  are kept.
+- **If the version has no transcript row yet, DNA creates one** with an empty
+  `sg_transcript_body`, so the clips have somewhere to live. Publishing the
+  transcript later fills in the body on the same row.
+- **A review with no video-conference meeting** (a recording made from a
+  review tool) has no meeting ID or platform. DNA writes `sg_meeting_id` as
+  `dna-session-<id>` and leaves `sg_platform` unset.
+- **Publishing again sends only clips that are not there yet.**
+
+The clip files stay on the DNA server after publishing.
+
+### Extra permissions
+
+On top of the table in step 5, the script user needs:
+
+| Entity | Access | Why |
+|--------|--------|-----|
+| Version | Create | Create a Version for each clip and upload its movie |
+| Transcript custom entity | Update `sg_versions` | Link clips to the row |
+
+### If a recording publish fails
+
+- **"could not be added to the `sg_versions` field":** the field is missing,
+  has a different code, or does not accept Versions. The clip was uploaded;
+  fix the field and publish again, and DNA links it without uploading twice.
+- **"no longer on disk":** the clip file was deleted from the DNA server
+  before it was published.

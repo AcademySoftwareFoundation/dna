@@ -110,10 +110,13 @@ from dna.models import (
 from dna.models.entity import ENTITY_MODELS, EntityBase
 from dna.models.recording_session import (
     CreateRecordingSessionRequest,
+    PublishRecordingRequest,
+    PublishRecordingResponse,
     RecordedInReviewChangesRequest,
     RecordingSession,
     RecordingState,
     StopRecordingSessionRequest,
+    VersionRecordingClips,
 )
 from dna.models.transcription import (
     DEFAULT_TRANSCRIPTION_LANGUAGE,
@@ -134,6 +137,12 @@ from dna.recording.ingest import (
     cut_when_ready,
     log_recorded_changes,
     store_media,
+)
+from dna.recording.publish import (
+    NothingToPublishError,
+    RecordingPublishError,
+    list_playlist_clips,
+    publish_version_recording,
 )
 from dna.recording.service import (
     RecordingConflictError,
@@ -2710,6 +2719,67 @@ async def retry_recording_segmentation(
         )
     background.add_task(cut_when_ready, storage, prodtrack, recording_id)
     return recording
+
+
+@app.get(
+    "/playlists/{playlist_id}/recordings",
+    tags=["Recording"],
+    summary="List a playlist's recording clips",
+    description=(
+        "Recording clips of each version on the playlist that has any, with "
+        "whether each has been published. Versions with no clips are left "
+        "out. Clients use this to offer recordings when publishing."
+    ),
+    response_model=list[VersionRecordingClips],
+    responses=error_responses(404),
+)
+async def get_playlist_recording_clips(
+    playlist_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> list[VersionRecordingClips]:
+    """List the recording clips of a playlist's versions."""
+    _require_av_recording()
+    return await list_playlist_clips(storage, playlist_id)
+
+
+@app.post(
+    "/playlists/{playlist_id}/publish-recording",
+    tags=["Publishing", "Recording"],
+    summary="Publish a version's recording clips",
+    description=(
+        "Upload each unpublished recording clip of a version to the "
+        "production tracking system as a version of its own, and add it to "
+        "the recordings of the version's transcript row. The clip versions "
+        "are not linked to the shot or to the reviewed version; the row "
+        "carries that link. If the version's transcript has not been "
+        "published, a row with an empty body is created for the clips. Clips "
+        "already published are skipped, so repeating the request is safe. "
+        "Returns 422 when the version has no clips. The request lasts as "
+        "long as the uploads take."
+    ),
+    response_model=PublishRecordingResponse,
+    responses=error_responses(404, 422, 501, 502),
+)
+async def publish_recording(
+    playlist_id: str,
+    request: PublishRecordingRequest,
+    storage: StorageProviderDep,
+    prodtrack: ProdtrackProviderDep,
+    current_user: CurrentUserDep,
+) -> PublishRecordingResponse:
+    """Publish one version's recording clips."""
+    _require_av_recording()
+    try:
+        return await publish_version_recording(
+            storage, prodtrack, playlist_id, request.version_id, current_user
+        )
+    except NothingToPublishError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except NotImplementedError as e:
+        raise HTTPException(status_code=501, detail=str(e)) from e
+    except RecordingPublishError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
 
 
 # -----------------------------------------------------------------------------

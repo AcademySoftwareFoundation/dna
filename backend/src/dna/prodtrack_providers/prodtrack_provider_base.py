@@ -402,6 +402,35 @@ class ProdtrackProviderBase:
         """
         raise NotImplementedError("Subclasses must implement this method.")
 
+    def publish_recording_clip(
+        self,
+        *,
+        project_id: str,
+        name: str,
+        path: str,
+        author_email: Optional[str] = None,
+    ) -> str:
+        """Create a version for a recording clip and upload the clip to it.
+
+        The version belongs to the project and nothing else: it is not linked
+        to a shot or to the version that was reviewed. Returns its ID.
+        """
+        raise NotImplementedError("Subclasses must implement this method.")
+
+    def link_recording_clip(
+        self,
+        *,
+        entity_type: str,
+        entity_id: str,
+        clip_version_id: str,
+    ) -> None:
+        """Add a recording clip's version to a transcript row's recordings.
+
+        ``entity_type`` and ``entity_id`` identify the row, from the caller's
+        bookkeeping. Clips already on the row are kept.
+        """
+        raise NotImplementedError("Subclasses must implement this method.")
+
 
 def get_prodtrack_provider() -> ProdtrackProviderBase:
     """Get the production tracking provider."""

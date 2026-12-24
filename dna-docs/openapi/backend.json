@@ -2148,6 +2148,80 @@
         "title": "PublishNotesResponse",
         "type": "object"
       },
+      "PublishRecordingRequest": {
+        "description": "Request to publish a version's recording clips.",
+        "examples": [
+          {
+            "version_id": "6990"
+          }
+        ],
+        "properties": {
+          "version_id": {
+            "description": "Version whose clips to publish",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id"
+        ],
+        "title": "PublishRecordingRequest",
+        "type": "object"
+      },
+      "PublishRecordingResponse": {
+        "description": "Response from the publish-recording endpoint.",
+        "examples": [
+          {
+            "clip_version_ids": [
+              "9120",
+              "9121"
+            ],
+            "entity_id": "312",
+            "outcome": "published",
+            "published_count": 2,
+            "skipped_count": 0
+          }
+        ],
+        "properties": {
+          "clip_version_ids": {
+            "description": "IDs of the version's clip versions in the tracking system",
+            "items": {
+              "type": "string"
+            },
+            "title": "Clip Version Ids",
+            "type": "array"
+          },
+          "entity_id": {
+            "description": "ID of the transcript row the clips are linked from",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`published` when at least one clip was sent, `skipped` when every clip had been published already",
+            "title": "Outcome",
+            "type": "string"
+          },
+          "published_count": {
+            "description": "Clips published by this request",
+            "title": "Published Count",
+            "type": "integer"
+          },
+          "skipped_count": {
+            "description": "Clips that had been published already",
+            "title": "Skipped Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entity_id",
+          "outcome",
+          "published_count",
+          "skipped_count",
+          "clip_version_ids"
+        ],
+        "title": "PublishRecordingResponse",
+        "type": "object"
+      },
       "PublishTranscriptRequest": {
         "description": "Request to publish a version's captured transcript.",
         "examples": [
@@ -2339,6 +2413,57 @@
         "title": "RecordedInReviewChangesRequest",
         "type": "object"
       },
+      "RecordingClip": {
+        "description": "A recording clip of a version, as listed for clients.",
+        "properties": {
+          "clip_index": {
+            "description": "Which visit to the version within its recording, from 1",
+            "title": "Clip Index",
+            "type": "integer"
+          },
+          "duration": {
+            "description": "Length of the clip in seconds",
+            "title": "Duration",
+            "type": "number"
+          },
+          "name": {
+            "description": "Name of the clip, without a file extension",
+            "title": "Name",
+            "type": "string"
+          },
+          "published": {
+            "description": "Whether the clip is in the tracking system and linked",
+            "title": "Published",
+            "type": "boolean"
+          },
+          "published_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ID of the clip's version in the tracking system",
+            "title": "Published Version Id"
+          },
+          "recording_id": {
+            "description": "Recording session the clip was cut from",
+            "title": "Recording Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recording_id",
+          "name",
+          "clip_index",
+          "duration",
+          "published"
+        ],
+        "title": "RecordingClip",
+        "type": "object"
+      },
       "RecordingPart": {
         "description": "One media file of a recording.\n\nA recording delivered whole is a single part; one sent in chunks, or\ninterrupted and resumed, is several. A file may carry more than one track\n(video with its audio).",
         "properties": {
@@ -2421,6 +2546,43 @@
             ],
             "description": "Playlist holding the version",
             "title": "Playlist Id"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the clip was published",
+            "title": "Published At"
+          },
+          "published_entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ID of the transcript row the clip is linked from in the tracking system. Null until it is linked.",
+            "title": "Published Entity Id"
+          },
+          "published_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ID of the version the clip was uploaded to in the tracking system. Null until it is published.",
+            "title": "Published Version Id"
           },
           "start": {
             "description": "Session time the clip starts at",
@@ -4875,6 +5037,44 @@
         ],
         "title": "Version",
         "type": "object"
+      },
+      "VersionRecordingClips": {
+        "description": "The recording clips of one version on a playlist.",
+        "examples": [
+          {
+            "clips": [
+              {
+                "clip_index": 1,
+                "duration": 184.5,
+                "name": "mk020_0010_comp_v003_recording_2026-10-14_170000_clip01",
+                "published": false,
+                "recording_id": "67f0c31be4b0a1b2c3d4e901"
+              }
+            ],
+            "version_id": "6990"
+          }
+        ],
+        "properties": {
+          "clips": {
+            "description": "The clips, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/RecordingClip"
+            },
+            "title": "Clips",
+            "type": "array"
+          },
+          "version_id": {
+            "description": "Version the clips are of",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "clips"
+        ],
+        "title": "VersionRecordingClips",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -6105,6 +6305,106 @@
         ]
       }
     },
+    "/playlists/{playlist_id}/publish-recording": {
+      "post": {
+        "description": "Upload each unpublished recording clip of a version to the production tracking system as a version of its own, and add it to the recordings of the version's transcript row. The clip versions are not linked to the shot or to the reviewed version; the row carries that link. If the version's transcript has not been published, a row with an empty body is created for the clips. Clips already published are skipped, so repeating the request is safe. Returns 422 when the version has no clips. The request lasts as long as the uploads take.",
+        "operationId": "publish_recording_playlists__playlist_id__publish_recording_post",
+        "parameters": [
+          {
+            "description": "Playlist ID as issued by the production tracking provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "playlist_id",
+            "required": true,
+            "schema": {
+              "title": "Playlist Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishRecordingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishRecordingResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request is well-formed but cannot be fulfilled in the current state"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Configured production tracking provider does not support this operation"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Production tracking provider rejected the update"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish a version's recording clips",
+        "tags": [
+          "Publishing",
+          "Recording"
+        ]
+      }
+    },
     "/playlists/{playlist_id}/publish-transcript": {
       "post": {
         "description": "Push the stored transcript for a version to the production tracking system as a single custom-entity row. Idempotent via body_hash. Requires `DNA_ENABLE_TRANSCRIPT_PUBLISH=true` on the backend (404 otherwise) and the playlist to be in a session. A session with no video-conference meeting, such as an in-room review, is published under the ID `dna-session-<session id>` with no platform.",
@@ -6276,6 +6576,79 @@
         "tags": [
           "Publishing",
           "Transcription"
+        ]
+      }
+    },
+    "/playlists/{playlist_id}/recordings": {
+      "get": {
+        "description": "Recording clips of each version on the playlist that has any, with whether each has been published. Versions with no clips are left out. Clients use this to offer recordings when publishing.",
+        "operationId": "get_playlist_recording_clips_playlists__playlist_id__recordings_get",
+        "parameters": [
+          {
+            "description": "Playlist ID as issued by the production tracking provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "playlist_id",
+            "required": true,
+            "schema": {
+              "title": "Playlist Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VersionRecordingClips"
+                  },
+                  "title": "Response Get Playlist Recording Clips Playlists  Playlist Id  Recordings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List a playlist's recording clips",
+        "tags": [
+          "Recording"
         ]
       }
     },

@@ -29,6 +29,10 @@ logger = logging.getLogger(__name__)
 # Site setup: backend/docs/SHOTGRID_SETUP.md, step 3.
 NOTE_TRANSCRIPT_FIELD = "sg_linked_transcript"
 
+# Multi-entity field on the transcript entity that holds a version's recording
+# clips. Only read or written when recordings are published.
+RECORDING_CLIPS_FIELD = "sg_versions"
+
 # Field Mappings map the DNA entity to the SG entity.
 # Key: DNA entity Name
 #   Entity_id: The SG entity Type.
@@ -1501,6 +1505,70 @@ class ShotgridProvider(ProdtrackProviderBase):
             return True
         except Exception:
             return False
+
+    def publish_recording_clip(
+        self,
+        *,
+        project_id: str,
+        name: str,
+        path: str,
+        author_email: Optional[str] = None,
+    ) -> str:
+        """Create a Version for a recording clip and upload the clip to it."""
+        if not self._sg:
+            raise ValueError("Not connected to ShotGrid")
+
+        payload: dict[str, Any] = {
+            "code": name,
+            "project": {"type": "Project", "id": _to_sg_id(project_id)},
+            "description": "Review recording published by DNA.",
+        }
+        if author_email:
+            author = self._sg.find_one(
+                "HumanUser", [["email", "is", author_email]], ["id"]
+            )
+            if author:
+                payload["user"] = {"type": "HumanUser", "id": author["id"]}
+
+        version = self._sg.create("Version", payload)
+        try:
+            self._sg.upload(
+                "Version", version["id"], path, field_name="sg_uploaded_movie"
+            )
+        except Exception:
+            # A Version with no movie is worse than none: a retry would
+            # otherwise leave it behind as a duplicate.
+            try:
+                self._sg.delete("Version", version["id"])
+            except Exception:
+                logger.warning(
+                    "Could not remove Version %s after its clip failed to upload",
+                    version["id"],
+                )
+            raise
+        return str(version["id"])
+
+    def link_recording_clip(
+        self,
+        *,
+        entity_type: str,
+        entity_id: str,
+        clip_version_id: str,
+    ) -> None:
+        """Add a clip's Version to the row's recordings field, keeping the rest."""
+        if not self._sg:
+            raise ValueError("Not connected to ShotGrid")
+
+        self._sg.update(
+            entity_type,
+            _to_sg_id(entity_id),
+            {
+                RECORDING_CLIPS_FIELD: [
+                    {"type": "Version", "id": _to_sg_id(clip_version_id)}
+                ]
+            },
+            multi_entity_update_modes={RECORDING_CLIPS_FIELD: "add"},
+        )
 
 
 def _to_sg_id(entity_id: str) -> int:
