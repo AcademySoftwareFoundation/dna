@@ -2464,6 +2464,33 @@
         "title": "RecordingClip",
         "type": "object"
       },
+      "RecordingConfig": {
+        "description": "How this deployment keeps recordings.",
+        "examples": [
+          {
+            "allow_any_path": false,
+            "root": "/data/recordings"
+          }
+        ],
+        "properties": {
+          "allow_any_path": {
+            "description": "Whether a user may choose a recording location outside `root`. False on shared servers; true where the backend runs on the user's own machine.",
+            "title": "Allow Any Path",
+            "type": "boolean"
+          },
+          "root": {
+            "description": "Folder on the DNA server that recordings are kept under by default",
+            "title": "Root",
+            "type": "string"
+          }
+        },
+        "required": [
+          "root",
+          "allow_any_path"
+        ],
+        "title": "RecordingConfig",
+        "type": "object"
+      },
       "RecordingPart": {
         "description": "One media file of a recording.\n\nA recording delivered whole is a single part; one sent in chunks, or\ninterrupted and resumed, is several. A file may carry more than one track\n(video with its audio).",
         "properties": {
@@ -4560,6 +4587,7 @@
             "note_prompt": "",
             "preferred_model": "gpt-4o-mini",
             "prodtrack_page_type": "version",
+            "recording_folder": "",
             "regenerate_on_transcript_update": true,
             "regenerate_on_version_change": false,
             "sync_prodtrack_tab_on_version_change": true,
@@ -4601,6 +4629,11 @@
           "prodtrack_page_type": {
             "default": "version",
             "title": "Prodtrack Page Type",
+            "type": "string"
+          },
+          "recording_folder": {
+            "default": "",
+            "title": "Recording Folder",
             "type": "string"
           },
           "regenerate_on_transcript_update": {
@@ -4701,6 +4734,19 @@
             ],
             "description": "Which PT page to sync: 'version' for Version Detail, 'entity' for Shot/Asset Detail",
             "title": "Prodtrack Page Type"
+          },
+          "recording_folder": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Folder on the DNA server where recordings this user starts are kept; empty string means the deployment's default (see `GET /recording/config`). Rejected with 422 if the deployment does not allow it.",
+            "title": "Recording Folder"
           },
           "regenerate_on_transcript_update": {
             "anyOf": [
@@ -7824,6 +7870,53 @@
         ]
       }
     },
+    "/recording/config": {
+      "get": {
+        "description": "Where this deployment keeps recordings and whether users may choose a location outside that folder. Returns 404 when recording is off, which is how clients tell whether to offer recording at all.",
+        "operationId": "get_recording_config_recording_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get recording configuration",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
     "/recordings/{recording_id}": {
       "get": {
         "description": "One recording session with its state, tracks and the log of in-review changes made while it was recording.",
@@ -10551,7 +10644,7 @@
         ]
       },
       "put": {
-        "description": "Create or update settings for a user.",
+        "description": "Create or update settings for a user. Returns 422 if `recording_folder` is a location this deployment does not allow.",
         "operationId": "upsert_user_settings_users__user_email__settings_put",
         "parameters": [
           {
@@ -10610,11 +10703,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             },
-            "description": "Validation Error"
+            "description": "Request is well-formed but cannot be fulfilled in the current state"
           }
         },
         "security": [

@@ -24,6 +24,7 @@ class UserSettingsResponse(BaseModel):
                     "prodtrack_page_type": "version",
                     "transcription_language": "en",
                     "meeting_mode": "",
+                    "recording_folder": "",
                     "created_at": "2026-09-30T09:12:00Z",
                     "updated_at": "2026-10-14T17:00:27Z",
                 }
@@ -42,5 +43,6 @@ class UserSettingsResponse(BaseModel):
     prodtrack_page_type: str = "version"
     transcription_language: str = "en"
     meeting_mode: str = ""
+    recording_folder: str = ""
     updated_at: datetime
     created_at: datetime

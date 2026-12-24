@@ -23,6 +23,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePublishNotes } from '../hooks/usePublishNotes';
 import { usePublishTranscript } from '../hooks/usePublishTranscript';
 import {
+  usePlaylistRecordingClips,
+  usePublishRecording,
+} from '../hooks/useRecordings';
+import { VersionRecordingRow } from './RecordingPublishRow';
+import { unpublishedClips } from './recordingText';
+import {
   EditableSegment,
   EditedMark,
   SaveError,
@@ -46,6 +52,7 @@ import {
   Version,
   SearchResult,
   NoteQCResult,
+  RecordingClip,
   SCRATCH_VERSION_ID,
 } from '@dna/core';
 import { NoteEditor, NoteDraftStatusBadges } from './NoteEditor';
@@ -288,6 +295,14 @@ function draftRowKey(d: DraftNote): string {
 
 /** Stable fallback for the draft-notes query so effects don't re-fire on it. */
 const NO_DRAFT_NOTES: DraftNote[] = [];
+const NO_CLIPS: RecordingClip[] = [];
+
+function describePublishError(reason: unknown): string {
+  const detail = (reason as { response?: { data?: { detail?: unknown } } })
+    ?.response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  return reason instanceof Error ? reason.message : 'Unknown error';
+}
 
 /** Same keys with the same values, so a setState can keep `prev` and bail. */
 function sameSelection(
@@ -704,6 +719,9 @@ interface VersionPublishCardProps {
   onToggle: (key: string, checked: boolean) => void;
   transcriptChecked: boolean;
   onTranscriptToggle: (checked: boolean) => void;
+  recordingClips: RecordingClip[];
+  recordingChecked: boolean;
+  onRecordingToggle: (checked: boolean) => void;
   statusValue: string;
   statusChecked: boolean;
   onStatusValueChange: (value: string) => void;
@@ -725,6 +743,9 @@ function VersionPublishCard({
   onToggle,
   transcriptChecked,
   onTranscriptToggle,
+  recordingClips,
+  recordingChecked,
+  onRecordingToggle,
   statusValue,
   statusChecked,
   onStatusValueChange,
@@ -854,6 +875,13 @@ function VersionPublishCard({
             onCheckedChange={onTranscriptToggle}
           />
         )}
+        {!isScratch && (
+          <VersionRecordingRow
+            clips={recordingClips}
+            checked={recordingChecked}
+            onCheckedChange={onRecordingToggle}
+          />
+        )}
       </Flex>
     </VersionCard>
   );
@@ -891,15 +919,34 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
     statusFailedCount: number;
     transcriptPublishedCount: number;
     transcriptSkippedCount: number;
+    recordingClipCount: number;
+    recordingErrors: string[];
   } | null>(null);
   const {
     mutateAsync: publishNotes,
-    isPending,
+    isPending: notesPending,
     isError,
     error,
     reset,
   } = usePublishNotes();
   const { mutateAsync: publishTranscriptAsync } = usePublishTranscript();
+  const { mutateAsync: publishRecordingAsync } = usePublishRecording();
+  // Explicit user choices for the per-version recording rows; a version with
+  // unpublished clips is included unless it has been unticked.
+  const [recordingSelected, setRecordingSelected] = useState<
+    Record<string, boolean>
+  >({});
+  // Publishing recordings can outlast the notes request, and can run with no
+  // notes at all, so it has its own pending state.
+  const [recordingsPending, setRecordingsPending] = useState(false);
+  // Empty when recording is off, so nothing below changes in that case.
+  const { data: recordingClips } = usePlaylistRecordingClips(
+    open ? playlistId : null
+  );
+  const clipsByVersion = useMemo(
+    () => new Map(recordingClips.map((v) => [v.version_id, v.clips])),
+    [recordingClips]
+  );
 
   const {
     results: qcResults,
@@ -922,6 +969,8 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
   const flushAllDrafts = useCallback(async () => {
     await Promise.all([...flushFnsRef.current].map((f) => f()));
   }, []);
+
+  const isPending = notesPending || recordingsPending;
 
   useEffect(() => {
     onPendingChange?.(isPending);
@@ -1013,8 +1062,12 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
       if (drafts?.length) {
         ordered.push({ version: v, drafts });
         seen.add(v.id);
-      } else if (pendingStatusByVersion.has(v.id)) {
-        // Status-only change: show a card with just the status/transcript rows
+      } else if (
+        pendingStatusByVersion.has(v.id) ||
+        unpublishedClips(clipsByVersion.get(v.id) ?? []).length > 0
+      ) {
+        // Status-only change or unpublished recording: show a card with just
+        // the status/transcript/recording rows
         ordered.push({ version: v, drafts: [] });
         seen.add(v.id);
       }
@@ -1038,7 +1091,13 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
     }
 
     return ordered;
-  }, [notes, versions, pendingStatusByVersion, t.version.singular]);
+  }, [
+    notes,
+    versions,
+    pendingStatusByVersion,
+    clipsByVersion,
+    t.version.singular,
+  ]);
 
   useEffect(() => {
     if (!open) return;
@@ -1079,6 +1138,41 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
 
   const countImages = (notes: DraftNote[]) =>
     notes.reduce((sum, n) => sum + (n.attachment_ids?.length ?? 0), 0);
+
+  const isRecordingChecked = useCallback(
+    (versionId: string) =>
+      unpublishedClips(clipsByVersion.get(versionId) ?? []).length > 0 &&
+      (recordingSelected[versionId] ?? true),
+    [clipsByVersion, recordingSelected]
+  );
+
+  const selectedRecordingVersionIds = useMemo(
+    () =>
+      versionCards
+        .filter(
+          ({ version }) =>
+            version.id !== SCRATCH_VERSION_ID && isRecordingChecked(version.id)
+        )
+        .map(({ version }) => version.id),
+    [versionCards, isRecordingChecked]
+  );
+
+  const anyRecordingsToPublish = useMemo(
+    () =>
+      versionCards.some(
+        ({ version }) =>
+          unpublishedClips(clipsByVersion.get(version.id) ?? []).length > 0
+      ),
+    [versionCards, clipsByVersion]
+  );
+
+  const allRecordingsSelected =
+    anyRecordingsToPublish &&
+    versionCards.every(
+      ({ version }) =>
+        unpublishedClips(clipsByVersion.get(version.id) ?? []).length === 0 ||
+        isRecordingChecked(version.id)
+    );
 
   const selectedStatusCount = useMemo(
     () => versionCards.filter(({ version }) => isStatusChecked(version)).length,
@@ -1128,6 +1222,21 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
     []
   );
 
+  const handleRecordingToggle = useCallback(
+    (versionId: string, checked: boolean) => {
+      setRecordingSelected((prev) => ({ ...prev, [versionId]: checked }));
+    },
+    []
+  );
+
+  const handleBatchRecordingSelect = useCallback(() => {
+    const next: Record<string, boolean> = {};
+    for (const { version } of versionCards) {
+      next[version.id] = !allRecordingsSelected;
+    }
+    setRecordingSelected(next);
+  }, [versionCards, allRecordingsSelected]);
+
   const handleBatchTranscriptSelect = useCallback(() => {
     const next: Record<string, boolean> = {};
     for (const { version } of versionCards) {
@@ -1147,7 +1256,13 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
         // without touching note publish state
         playlistId,
       }));
-    if (toPublish.length === 0 && statusUpdates.length === 0) return;
+    const recordingVersionIds = selectedRecordingVersionIds;
+    if (
+      toPublish.length === 0 &&
+      statusUpdates.length === 0 &&
+      recordingVersionIds.length === 0
+    )
+      return;
 
     await flushAllDrafts();
 
@@ -1178,7 +1293,33 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
         })
       )
     );
-    const [notesResult, statusResults] = await Promise.all([
+    // Recordings go after transcripts so the clips attach to the row the
+    // transcript was just published to. One version at a time: each request
+    // uploads video, and a studio's tracking site should not get them all at
+    // once.
+    const recordingsPromise = (async () => {
+      const results: PromiseSettledResult<
+        Awaited<ReturnType<typeof publishRecordingAsync>>
+      >[] = [];
+      if (recordingVersionIds.length === 0) return results;
+      setRecordingsPending(true);
+      try {
+        for (const versionId of recordingVersionIds) {
+          results.push(
+            ...(await Promise.allSettled([
+              publishRecordingAsync({
+                playlistId,
+                request: { version_id: versionId },
+              }),
+            ]))
+          );
+        }
+      } finally {
+        setRecordingsPending(false);
+      }
+      return results;
+    })();
+    const [notesResult, statusResults, recordingResults] = await Promise.all([
       toPublish.length > 0
         ? publishNotes({
             playlistId,
@@ -1192,7 +1333,17 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
           })
         : Promise.resolve(null),
       statusPromise,
+      recordingsPromise,
     ]);
+
+    const recordingClipCount = recordingResults.reduce(
+      (sum, r) =>
+        sum + (r.status === 'fulfilled' ? r.value.published_count : 0),
+      0
+    );
+    const recordingErrors = recordingResults.flatMap((r) =>
+      r.status === 'rejected' ? [describePublishError(r.reason)] : []
+    );
 
     const transcriptPublishedCount = transcriptResults.filter(
       (r) =>
@@ -1224,6 +1375,8 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
       statusFailedCount: statusUpdates.length - statusCount,
       transcriptPublishedCount,
       transcriptSkippedCount,
+      recordingClipCount,
+      recordingErrors,
     });
   };
 
@@ -1289,6 +1442,17 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
                   {successSummary.transcriptSkippedCount}
                 </li>
               )}
+              {successSummary.recordingClipCount > 0 && (
+                <li>
+                  Recording Clips {t.publish.past}:{' '}
+                  {successSummary.recordingClipCount}
+                </li>
+              )}
+              {successSummary.recordingErrors.map((message, i) => (
+                <li key={`recording-error-${i}`}>
+                  Recording Failed: {message}
+                </li>
+              ))}
               {successSummary.failedCount > 0 && (
                 <li>
                   {t.note.plural} Failed: {successSummary.failedCount}
@@ -1353,6 +1517,13 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
                     ? 'Deselect all transcripts'
                     : 'Select all transcripts'}
                 </DropdownMenu.Item>
+                {anyRecordingsToPublish && (
+                  <DropdownMenu.Item onSelect={handleBatchRecordingSelect}>
+                    {allRecordingsSelected
+                      ? 'Deselect all recordings'
+                      : 'Select all recordings'}
+                  </DropdownMenu.Item>
+                )}
               </DropdownMenu.Content>
             </DropdownMenu.Root>
           </Flex>
@@ -1375,6 +1546,11 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
                   transcriptChecked={transcriptSelected[version.id] ?? true}
                   onTranscriptToggle={(checked) =>
                     handleTranscriptToggle(version.id, checked)
+                  }
+                  recordingClips={clipsByVersion.get(version.id) ?? NO_CLIPS}
+                  recordingChecked={isRecordingChecked(version.id)}
+                  onRecordingToggle={(checked) =>
+                    handleRecordingToggle(version.id, checked)
                   }
                   statusValue={effectiveStatusValue(version)}
                   statusChecked={isStatusChecked(version)}
@@ -1419,7 +1595,9 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
               <Button
                 disabled={
                   isPending ||
-                  (selectedCount === 0 && selectedStatusCount === 0) ||
+                  (selectedCount === 0 &&
+                    selectedStatusCount === 0 &&
+                    selectedRecordingVersionIds.length === 0) ||
                   publishBlockedByQc
                 }
                 onClick={() => void handlePublishSelected()}
@@ -1428,8 +1606,15 @@ export const PublishNotesTabContent: React.FC<PublishNotesTabContentProps> = ({
                 {isPending
                   ? `${t.publish.progressive}...`
                   : `${t.publish.verb} selected${
-                      selectedCount + selectedStatusCount > 0
-                        ? ` (${selectedCount + selectedStatusCount})`
+                      selectedCount +
+                        selectedStatusCount +
+                        selectedRecordingVersionIds.length >
+                      0
+                        ? ` (${
+                            selectedCount +
+                            selectedStatusCount +
+                            selectedRecordingVersionIds.length
+                          })`
                         : ''
                     }`}
               </Button>

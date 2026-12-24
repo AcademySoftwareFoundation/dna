@@ -101,6 +101,7 @@ async def store_media(
     project_label: str,
     stream: AsyncIterator[bytes],
     *,
+    root: Optional[Path] = None,
     index: int = 0,
     start: float = 0.0,
     final: bool = True,
@@ -110,7 +111,9 @@ async def store_media(
     """Store one media file of a recording.
 
     ``index`` identifies the file: sending the same index again replaces it,
-    so a failed upload can simply be retried. ``start`` is the session time
+    so a failed upload can simply be retried. ``root`` is the folder the
+    recording's own folder is made in (the deployment's by default); it only
+    matters for the first file. ``start`` is the session time
     of its first frame. ``final`` says no more media will follow. With no
     ``track_ids`` the file is taken to carry every track of the recording.
 
@@ -130,7 +133,10 @@ async def store_media(
         Path(recording.folder)
         if recording.folder
         else session_folder(
-            recording_root(), project_label, session_label, as_utc(recording.t0).date()
+            root or recording_root(),
+            project_label,
+            session_label,
+            as_utc(recording.t0).date(),
         )
     )
     whole = final and index == 0

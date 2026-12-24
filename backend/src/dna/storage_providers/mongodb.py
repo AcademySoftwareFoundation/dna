@@ -649,6 +649,7 @@ class MongoDBStorageProvider(StorageProviderBase):
             "prodtrack_page_type": "version",
             "transcription_language": "en",
             "meeting_mode": "",
+            "recording_folder": "",
         }
         set_on_insert = {
             "created_at": now,

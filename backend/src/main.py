@@ -113,6 +113,7 @@ from dna.models.recording_session import (
     PublishRecordingRequest,
     PublishRecordingResponse,
     RecordedInReviewChangesRequest,
+    RecordingConfig,
     RecordingSession,
     RecordingState,
     StopRecordingSessionRequest,
@@ -137,6 +138,11 @@ from dna.recording.ingest import (
     cut_when_ready,
     log_recorded_changes,
     store_media,
+)
+from dna.recording.paths import (
+    allow_any_recording_path,
+    recording_root,
+    resolve_recording_folder,
 )
 from dna.recording.publish import (
     NothingToPublishError,
@@ -2450,6 +2456,26 @@ async def _require_recording(
     return recording
 
 
+@app.get(
+    "/recording/config",
+    tags=["Recording"],
+    summary="Get recording configuration",
+    description=(
+        "Where this deployment keeps recordings and whether users may choose "
+        "a location outside that folder. Returns 404 when recording is off, "
+        "which is how clients tell whether to offer recording at all."
+    ),
+    response_model=RecordingConfig,
+    responses=error_responses(404),
+)
+async def get_recording_config(_: CurrentUserDep) -> RecordingConfig:
+    """Report how this deployment keeps recordings."""
+    _require_av_recording()
+    return RecordingConfig(
+        root=str(recording_root()), allow_any_path=allow_any_recording_path()
+    )
+
+
 @app.post(
     "/sessions/{session_id}/recordings",
     tags=["Recording"],
@@ -2556,6 +2582,23 @@ async def stop_recording_session(
     return stopped
 
 
+async def _recording_root_for(storage: StorageProviderBase, user_email: str) -> Path:
+    """Folder the recordings a user starts are kept under.
+
+    Their chosen location when they have one and the deployment still allows
+    it; otherwise the deployment's default, so a setting that has since
+    become invalid never loses a recording.
+    """
+    try:
+        settings = await storage.get_user_settings(user_email)
+        return resolve_recording_folder(settings.recording_folder if settings else "")
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "Ignoring the recording location of %s; using the default", user_email
+        )
+        return recording_root()
+
+
 def _project_label(prodtrack: ProdtrackProviderBase, project_id: str) -> str:
     """Project name for the recording's folder; its ID if the name is unknown."""
     try:
@@ -2630,10 +2673,12 @@ async def upload_recording_media(
     recording = await _require_recording(storage, recording_id)
     dna_session = await _require_dna_session(storage, recording.session_id)
     project_label = dna_session.project_id
+    root: Optional[Path] = None
     if not recording.folder:
         project_label = await asyncio.to_thread(
             _project_label, prodtrack, dna_session.project_id
         )
+        root = await _recording_root_for(storage, recording.started_by)
     try:
         updated = await store_media(
             storage,
@@ -2641,6 +2686,7 @@ async def upload_recording_media(
             dna_session,
             project_label,
             request.stream(),
+            root=root,
             index=part_index,
             start=start,
             final=final,
@@ -2803,6 +2849,7 @@ def _user_settings_to_response(settings: UserSettings) -> UserSettingsResponse:
         prodtrack_page_type=settings.prodtrack_page_type,
         transcription_language=settings.transcription_language,
         meeting_mode=settings.meeting_mode,
+        recording_folder=settings.recording_folder,
         updated_at=settings.updated_at,
         created_at=settings.created_at,
     )
@@ -2859,9 +2906,12 @@ async def get_user_settings(
     "/users/{user_email}/settings",
     tags=["User Settings"],
     summary="Create or update user settings",
-    description="Create or update settings for a user.",
+    description=(
+        "Create or update settings for a user. Returns 422 if "
+        "`recording_folder` is a location this deployment does not allow."
+    ),
     response_model=UserSettingsResponse,
-    responses=error_responses(403),
+    responses=error_responses(403, 422),
 )
 async def upsert_user_settings(
     user_email: str,
@@ -2872,6 +2922,12 @@ async def upsert_user_settings(
     """Create or update user settings."""
     if not emails_match(user_email, current_user):
         raise HTTPException(status_code=403, detail="Forbidden")
+    if data.recording_folder:
+        try:
+            resolve_recording_folder(data.recording_folder)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        data.recording_folder = data.recording_folder.strip()
     updated = await provider.upsert_user_settings(user_email, data)
     return _user_settings_to_response(updated)
 

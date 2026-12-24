@@ -20,6 +20,7 @@ import {
 import { SquareButton } from './SquareButton';
 import { VersionCard, NoteStatus } from './VersionCard';
 import { TranscriptionMenu } from './TranscriptionMenu';
+import { RecordingStatus } from './RecordingStatus';
 import { SettingsModal } from './SettingsModal';
 import { useGetVersionsForPlaylist, apiHandler } from '../api';
 import {
@@ -576,6 +577,7 @@ export function Sidebar({
 
       {collapsed ? (
         <CollapsedFooter>
+          <RecordingStatus sessionId={sessionId} collapsed />
           {transcriptionEnabled && (
             <TranscriptionMenu
               sessionId={sessionId}
@@ -597,23 +599,29 @@ export function Sidebar({
           />
         </CollapsedFooter>
       ) : (
-        <Footer $collapsed={collapsed}>
-          {transcriptionEnabled && (
-            <TranscriptionMenu sessionId={sessionId} playlistId={playlistId} />
-          )}
-          <Tooltip content={`Settings (${getLabel('openSettings')})`}>
-            <SettingsButton onClick={toggleSettings}>
-              <Settings size={16} />
-              Settings
-            </SettingsButton>
-          </Tooltip>
-          <SettingsModal
-            userEmail={userEmail}
-            projectId={projectId}
-            open={isSettingsOpen}
-            onOpenChange={setIsSettingsOpen}
-          />
-        </Footer>
+        <>
+          <RecordingStatus sessionId={sessionId} />
+          <Footer $collapsed={collapsed}>
+            {transcriptionEnabled && (
+              <TranscriptionMenu
+                sessionId={sessionId}
+                playlistId={playlistId}
+              />
+            )}
+            <Tooltip content={`Settings (${getLabel('openSettings')})`}>
+              <SettingsButton onClick={toggleSettings}>
+                <Settings size={16} />
+                Settings
+              </SettingsButton>
+            </Tooltip>
+            <SettingsModal
+              userEmail={userEmail}
+              projectId={projectId}
+              open={isSettingsOpen}
+              onOpenChange={setIsSettingsOpen}
+            />
+          </Footer>
+        </>
       )}
     </SidebarWrapper>
   );

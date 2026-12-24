@@ -25,6 +25,43 @@ def recording_root() -> Path:
     return Path(os.getenv("DNA_RECORDING_ROOT") or DEFAULT_RECORDING_ROOT).resolve()
 
 
+def allow_any_recording_path() -> bool:
+    """Whether users may keep recordings anywhere the backend can write.
+
+    From ``DNA_RECORDING_ALLOW_ANY_PATH``. Meant for a backend running on the
+    user's own machine; on a shared server it would let any user make the
+    server write wherever it has permission to.
+    """
+    return os.getenv("DNA_RECORDING_ALLOW_ANY_PATH", "false").lower() == "true"
+
+
+def resolve_recording_folder(choice: str) -> Path:
+    """The folder a user's recordings go in, from the location they chose.
+
+    An empty choice is the deployment's root. Otherwise the choice must be an
+    absolute path when any path is allowed, or a folder inside the root (given
+    relative to it, or absolute) when it is not. Raises ``ValueError`` with a
+    message safe to show the user.
+    """
+    root = recording_root()
+    choice = choice.strip()
+    if not choice:
+        return root
+    if "\x00" in choice:
+        raise ValueError("The recording location is not a valid path")
+
+    chosen = Path(choice).expanduser()
+    if allow_any_recording_path():
+        if not chosen.is_absolute():
+            raise ValueError("The recording location must be an absolute path")
+        return chosen.resolve()
+
+    resolved = (chosen if chosen.is_absolute() else root / chosen).resolve()
+    if resolved != root and root not in resolved.parents:
+        raise ValueError(f"The recording location must be inside {root}")
+    return resolved
+
+
 def safe_name(label: str, fallback: str = "untitled") -> str:
     """``label`` as a single path component that is valid on every platform.
 

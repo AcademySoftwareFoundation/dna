@@ -495,3 +495,61 @@ class TestMongoDBUserSettingsProvider:
         result = await provider_with_mock.delete_user_settings("user@example.com")
 
         assert result is False
+
+
+class TestRecordingFolderSetting:
+    """The recording location is checked against what the deployment allows."""
+
+    @pytest.fixture
+    def storage(self, monkeypatch, tmp_path):
+        monkeypatch.setenv("DNA_RECORDING_ROOT", str(tmp_path / "share"))
+        monkeypatch.delenv("DNA_RECORDING_ALLOW_ANY_PATH", raising=False)
+        storage = mock.AsyncMock()
+        now = datetime.now(timezone.utc)
+
+        async def upsert(user_email, data):
+            return UserSettings(
+                _id="settings1",
+                user_email=user_email,
+                recording_folder=data.recording_folder or "",
+                updated_at=now,
+                created_at=now,
+            )
+
+        storage.upsert_user_settings.side_effect = upsert
+        app.dependency_overrides[get_storage_provider_cached] = lambda: storage
+        yield storage
+        app.dependency_overrides.clear()
+
+    def test_a_folder_inside_the_root_is_saved_trimmed(self, storage, auth_client):
+        response = auth_client.put(
+            "/users/test@example.com/settings",
+            json={"recording_folder": "  dailies/ada "},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["recording_folder"] == "dailies/ada"
+
+    def test_a_folder_outside_the_root_is_422_and_not_saved(self, storage, auth_client):
+        response = auth_client.put(
+            "/users/test@example.com/settings", json={"recording_folder": "/etc"}
+        )
+
+        assert response.status_code == 422
+        assert "must be inside" in response.json()["detail"]
+        storage.upsert_user_settings.assert_not_awaited()
+
+    def test_an_empty_folder_returns_to_the_default(self, storage, auth_client):
+        response = auth_client.put(
+            "/users/test@example.com/settings", json={"recording_folder": ""}
+        )
+
+        assert response.status_code == 200
+        assert response.json()["recording_folder"] == ""
+
+    def test_other_settings_are_unaffected(self, storage, auth_client):
+        response = auth_client.put(
+            "/users/test@example.com/settings", json={"note_prompt": "Be brief"}
+        )
+
+        assert response.status_code == 200

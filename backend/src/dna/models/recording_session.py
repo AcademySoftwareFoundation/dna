@@ -428,3 +428,23 @@ class PublishRecordingResponse(BaseModel):
     clip_version_ids: list[str] = Field(
         description="IDs of the version's clip versions in the tracking system"
     )
+
+
+class RecordingConfig(BaseModel):
+    """How this deployment keeps recordings."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"root": "/data/recordings", "allow_any_path": False}]
+        }
+    )
+
+    root: str = Field(
+        description="Folder on the DNA server that recordings are kept under "
+        "by default"
+    )
+    allow_any_path: bool = Field(
+        description="Whether a user may choose a recording location outside "
+        "`root`. False on shared servers; true where the backend runs on the "
+        "user's own machine."
+    )

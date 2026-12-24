@@ -33,7 +33,8 @@ import {
 import type { HotkeyAction } from '../hotkeys/hotkeysConfig';
 import { apiHandler } from '../api';
 import { NoteQCTab } from './NoteQCTab';
-import { useTranscriptionCapabilities } from '../hooks';
+import { useRecordingConfig, useTranscriptionCapabilities } from '../hooks';
+import { RecordingSettingsTab } from './RecordingSettingsTab';
 import { useHotkeyConfig } from '../hotkeys';
 import { useThemeMode, useFeatureFlags } from '../contexts';
 import { ACCENTS, ACCENT_NAMES } from '../styles';
@@ -1305,6 +1306,8 @@ export function SettingsModal({
   );
   const [meetingMode, setMeetingMode] = useState<MeetingMode | ''>('');
   const [isDirty, setIsDirty] = useState(false);
+  // Null when recording is off, which hides the Recording tab.
+  const { data: recordingConfig } = useRecordingConfig();
 
   const { getAllActions, getKeysForAction, setKeysForAction, resetToDefaults } =
     useHotkeyConfig();
@@ -1522,6 +1525,9 @@ export function SettingsModal({
             <StyledTabsTrigger value="transcription">
               Transcription
             </StyledTabsTrigger>
+            {recordingConfig && (
+              <StyledTabsTrigger value="recording">Recording</StyledTabsTrigger>
+            )}
             <StyledTabsTrigger value="ai">AI</StyledTabsTrigger>
           </StyledTabsList>
 
@@ -1593,6 +1599,26 @@ export function SettingsModal({
               />
             </TabsContentWrapper>
           </Tabs.Content>
+
+          {recordingConfig && (
+            <Tabs.Content
+              value="recording"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                flex: 1,
+                minHeight: 0,
+                overflow: 'hidden',
+              }}
+            >
+              <TabsContentWrapper>
+                <RecordingSettingsTab
+                  userEmail={userEmail}
+                  config={recordingConfig}
+                />
+              </TabsContentWrapper>
+            </Tabs.Content>
+          )}
 
           <Tabs.Content
             value="ai"

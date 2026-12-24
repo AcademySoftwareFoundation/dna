@@ -805,6 +805,97 @@ describe('ApiHandler', () => {
     });
   });
 
+  describe('recordings', () => {
+    const notFound = { response: { status: 404 } };
+
+    it('getRecordingConfig returns the config', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      mockAxiosInstance.get.mockResolvedValue({
+        data: { root: '/data/recordings', allow_any_path: false },
+      });
+
+      const config = await api.getRecordingConfig();
+
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(
+        '/recording/config',
+        undefined
+      );
+      expect(config).toEqual({
+        root: '/data/recordings',
+        allow_any_path: false,
+      });
+    });
+
+    it('getRecordingConfig is null when recording is off', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      mockAxiosInstance.get.mockRejectedValue(notFound);
+
+      expect(await api.getRecordingConfig()).toBeNull();
+    });
+
+    it('getRecordingConfig rethrows other failures', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      const failure = { response: { status: 500 } };
+      mockAxiosInstance.get.mockRejectedValue(failure);
+
+      await expect(api.getRecordingConfig()).rejects.toBe(failure);
+    });
+
+    it('lists are empty when recording is off', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      mockAxiosInstance.get.mockRejectedValue(notFound);
+
+      expect(await api.getPlaylistRecordingClips('45')).toEqual([]);
+      expect(await api.getSessionRecordings('s1')).toEqual([]);
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(
+        '/playlists/45/recordings',
+        undefined
+      );
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(
+        '/sessions/s1/recordings',
+        undefined
+      );
+    });
+
+    it('publishRecording posts without a timeout', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      mockAxiosInstance.post.mockResolvedValue({
+        data: {
+          entity_id: '312',
+          outcome: 'published',
+          published_count: 2,
+          skipped_count: 0,
+          clip_version_ids: ['9001', '9002'],
+        },
+      });
+
+      const result = await api.publishRecording({
+        playlistId: '45',
+        request: { version_id: '6990' },
+      });
+
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+        '/playlists/45/publish-recording',
+        { version_id: '6990' },
+        { timeout: 0 }
+      );
+      expect(result.published_count).toBe(2);
+    });
+
+    it('retryRecordingCut posts to the segment route', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      mockAxiosInstance.post.mockResolvedValue({ data: { _id: 'rec1' } });
+
+      await api.retryRecordingCut('rec1');
+
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+        '/recordings/rec1/segment',
+        undefined,
+        undefined
+      );
+    });
+  });
+
   describe('schema and entity update', () => {
     it('getEntitySchema requests the schema for an entity type', async () => {
       const api = createApiHandler({ baseURL: 'http://localhost:8000' });

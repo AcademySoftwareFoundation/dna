@@ -594,3 +594,62 @@ class TestTwoRecordingsOfOneVersion:
         assert Path(clips[0]).name.endswith("_2020-01-01_090000_clip01.mp4")
         assert Path(clips[1]).name.endswith("_2020-01-01_150000_clip01.mp4")
         assert Path(clips[0]).exists() and Path(clips[1]).exists()
+
+
+class TestRecordingLocation:
+    def _settings(self, storage, folder: str):
+        storage.get_user_settings = mock.AsyncMock(
+            return_value=SimpleNamespace(recording_folder=folder)
+        )
+
+    def test_config_reports_the_root(self, storage, root):
+        response = client.get("/recording/config")
+
+        assert response.status_code == 200
+        assert response.json() == {"root": str(root.resolve()), "allow_any_path": False}
+
+    def test_config_is_404_when_recording_is_off(self, storage, monkeypatch):
+        monkeypatch.delenv("DNA_ENABLE_AV_RECORDING")
+
+        assert client.get("/recording/config").status_code == 404
+
+    def test_recordings_go_in_the_starters_chosen_folder(
+        self, storage, root, fake_ffmpeg
+    ):
+        self._settings(storage, "ada")
+        recording_id = start()
+
+        folder = Path(upload(recording_id).json()["folder"])
+
+        assert folder == root.resolve() / "ada" / "Mako" / "Morning dailies_2020-01-01"
+        storage.get_user_settings.assert_awaited_once_with("anonymous@localhost")
+
+    def test_a_setting_that_is_no_longer_allowed_falls_back_to_the_root(
+        self, storage, root, fake_ffmpeg
+    ):
+        self._settings(storage, "/etc")
+        recording_id = start()
+
+        folder = Path(upload(recording_id).json()["folder"])
+
+        assert folder.is_relative_to(root.resolve())
+
+    def test_no_settings_means_the_root(self, storage, root, fake_ffmpeg):
+        storage.get_user_settings = mock.AsyncMock(return_value=None)
+        recording_id = start()
+
+        folder = Path(upload(recording_id).json()["folder"])
+
+        assert folder == root.resolve() / "Mako" / "Morning dailies_2020-01-01"
+
+    def test_later_parts_stay_in_the_recordings_folder(
+        self, storage, root, fake_ffmpeg
+    ):
+        self._settings(storage, "ada")
+        recording_id = start()
+        first = upload(recording_id, final="false").json()["folder"]
+        self._settings(storage, "elsewhere")
+
+        second = upload(recording_id, index=1, final="false").json()["folder"]
+
+        assert second == first

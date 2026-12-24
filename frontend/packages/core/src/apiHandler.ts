@@ -41,6 +41,11 @@ import {
   PublishTranscriptParams,
   PublishTranscriptResponse,
   PublishedTranscriptSummary,
+  PublishRecordingParams,
+  PublishRecordingResponse,
+  RecordingConfig,
+  RecordingSession,
+  VersionRecordingClips,
   UpdateVersionStatusParams,
   UpdateVersionStatusResponse,
   DraftNote,
@@ -580,6 +585,62 @@ class ApiHandler {
     return this.get<PublishedTranscriptSummary[]>(
       `/playlists/${encodeURIComponent(playlistId)}/published-transcripts`
     );
+  }
+
+  /**
+   * How this deployment keeps recordings, or null when recording is off (the
+   * backend answers 404), which is how the app knows not to offer it.
+   */
+  async getRecordingConfig(): Promise<RecordingConfig | null> {
+    return this.getOrNullOn404<RecordingConfig>('/recording/config');
+  }
+
+  /** A session's recordings, oldest first; empty when recording is off. */
+  async getSessionRecordings(sessionId: string): Promise<RecordingSession[]> {
+    const recordings = await this.getOrNullOn404<RecordingSession[]>(
+      `/sessions/${encodeURIComponent(sessionId)}/recordings`
+    );
+    return recordings ?? [];
+  }
+
+  /** Recording clips per version of a playlist; empty when recording is off. */
+  async getPlaylistRecordingClips(
+    playlistId: string
+  ): Promise<VersionRecordingClips[]> {
+    const clips = await this.getOrNullOn404<VersionRecordingClips[]>(
+      `/playlists/${encodeURIComponent(playlistId)}/recordings`
+    );
+    return clips ?? [];
+  }
+
+  /** Retry cutting a recording whose cut failed. */
+  async retryRecordingCut(recordingId: string): Promise<RecordingSession> {
+    return this.post<RecordingSession>(
+      `/recordings/${encodeURIComponent(recordingId)}/segment`
+    );
+  }
+
+  async publishRecording(
+    params: PublishRecordingParams
+  ): Promise<PublishRecordingResponse> {
+    return this.post<PublishRecordingResponse>(
+      `/playlists/${encodeURIComponent(params.playlistId)}/publish-recording`,
+      params.request,
+      // The request lasts as long as the clips take to upload to the
+      // tracking system, which can be far longer than the default timeout.
+      { timeout: 0 }
+    );
+  }
+
+  private async getOrNullOn404<T>(url: string): Promise<T | null> {
+    try {
+      return await this.get<T>(url);
+    } catch (error) {
+      const status = (error as { response?: { status?: number } } | null)
+        ?.response?.status;
+      if (status === 404) return null;
+      throw error;
+    }
   }
 
   async getQCChecks(params: GetQCChecksParams): Promise<NoteQCCheck[]> {
