@@ -67,7 +67,7 @@ def _timed(
     return clock, source_time, max(session_time, 0.0)
 
 
-async def _publish_status(recording: RecordingSession) -> None:
+async def publish_status(recording: RecordingSession) -> None:
     await get_event_publisher().publish(
         EventType.RECORDING_STATUS_CHANGED,
         {
@@ -145,7 +145,7 @@ async def start_recording(
             "events": [event.model_dump() for event in events],
         }
     )
-    await _publish_status(recording)
+    await publish_status(recording)
     return recording
 
 
@@ -168,7 +168,7 @@ async def stop_recording(
     )
     if updated is None:
         raise LookupError("Recording not found")
-    await _publish_status(updated)
+    await publish_status(updated)
     return updated
 
 

@@ -2311,6 +2311,63 @@
         "title": "RecordingPart",
         "type": "object"
       },
+      "RecordingSegment": {
+        "description": "One clip cut from a recording: a single visit to a version.",
+        "properties": {
+          "clip_index": {
+            "description": "1 for the first visit to the version in this recording, 2 for the next, and so on",
+            "title": "Clip Index",
+            "type": "integer"
+          },
+          "end": {
+            "description": "Session time the clip ends at",
+            "title": "End",
+            "type": "number"
+          },
+          "name": {
+            "description": "Name of the clip, without a file extension",
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the clip is stored",
+            "title": "Path",
+            "type": "string"
+          },
+          "playlist_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Playlist holding the version",
+            "title": "Playlist Id"
+          },
+          "start": {
+            "description": "Session time the clip starts at",
+            "title": "Start",
+            "type": "number"
+          },
+          "version_id": {
+            "description": "Version that was in review",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "clip_index",
+          "start",
+          "end",
+          "name",
+          "path"
+        ],
+        "title": "RecordingSegment",
+        "type": "object"
+      },
       "RecordingSession": {
         "description": "One audio/video recording of a review, linked to a DNA session.",
         "examples": [
@@ -2337,6 +2394,7 @@
               }
             ],
             "parts": [],
+            "segments": [],
             "session_id": "67f0c31be4b0a1b2c3d4e701",
             "source": "rv",
             "started_by": "ada@example.com",
@@ -2410,12 +2468,32 @@
             "title": "Events",
             "type": "array"
           },
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Folder the recording's files are kept in. Null until media has been received.",
+            "title": "Folder"
+          },
           "parts": {
             "description": "Media files received so far",
             "items": {
               "$ref": "#/components/schemas/RecordingPart"
             },
             "title": "Parts",
+            "type": "array"
+          },
+          "segments": {
+            "description": "Clips cut from the recording, one per visit to a version. Empty until the recording is ready.",
+            "items": {
+              "$ref": "#/components/schemas/RecordingSegment"
+            },
+            "title": "Segments",
             "type": "array"
           },
           "session_id": {

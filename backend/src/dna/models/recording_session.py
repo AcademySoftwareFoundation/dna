@@ -92,6 +92,23 @@ class RecordingPart(BaseModel):
     )
 
 
+class RecordingSegment(BaseModel):
+    """One clip cut from a recording: a single visit to a version."""
+
+    playlist_id: Optional[str] = Field(
+        default=None, description="Playlist holding the version"
+    )
+    version_id: str = Field(description="Version that was in review")
+    clip_index: int = Field(
+        description="1 for the first visit to the version in this recording, "
+        "2 for the next, and so on"
+    )
+    start: float = Field(description="Session time the clip starts at")
+    end: float = Field(description="Session time the clip ends at")
+    name: str = Field(description="Name of the clip, without a file extension")
+    path: str = Field(description="Where the clip is stored")
+
+
 class InReviewEvent(BaseModel):
     """The version in review changed at a point in the recording."""
 
@@ -146,6 +163,8 @@ class RecordingSession(BaseModel):
                         }
                     ],
                     "duration": None,
+                    "folder": None,
+                    "segments": [],
                     "error": None,
                 }
             ]
@@ -178,6 +197,16 @@ class RecordingSession(BaseModel):
     duration: Optional[float] = Field(
         default=None,
         description="Length of the recording in seconds. Null until it is stopped.",
+    )
+    folder: Optional[str] = Field(
+        default=None,
+        description="Folder the recording's files are kept in. Null until "
+        "media has been received.",
+    )
+    segments: list[RecordingSegment] = Field(
+        default_factory=list,
+        description="Clips cut from the recording, one per visit to a version. "
+        "Empty until the recording is ready.",
     )
     error: Optional[str] = Field(
         default=None, description="Why the recording failed, when it has"
