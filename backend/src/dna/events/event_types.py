@@ -18,3 +18,4 @@ class EventType(str, Enum):
     SEGMENT_UPDATED = "segment.updated"
     SPEAKERS_RENAMED = "speakers.renamed"
     RECORDING_STATUS_CHANGED = "recording.status_changed"
+    RECORDING_RECORDER_CHANGED = "recording.recorder_changed"

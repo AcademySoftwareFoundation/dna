@@ -783,6 +783,44 @@ export interface RecordingSession {
 }
 
 /** Payload of the `recording.status_changed` event. */
+/** Whether a sender, such as RV, is connected that DNA can ask to record. */
+export interface RecorderStatus {
+  connected: boolean;
+  /** Who the recorder is signed in as. */
+  user?: string | null;
+  /** What the recorder is, e.g. "rv". */
+  source?: string | null;
+  connected_at?: string | null;
+  /** Paused from DNA: the recording was ended, to be resumed as a new one. */
+  paused?: boolean;
+  /** What the recorder says it is doing. */
+  phase?: RecorderPhase | null;
+  /** Percent uploaded, while `uploading`. */
+  progress?: number | null;
+  /** What its microphone is doing, in words to show as they are. */
+  microphone?: string | null;
+}
+
+export type RecorderPhase =
+  | 'idle'
+  | 'starting'
+  | 'recording'
+  | 'saving'
+  | 'uploading';
+
+export type RecorderAction = 'start' | 'pause' | 'resume' | 'stop';
+
+/**
+ * Whose microphone a recording takes its sound from: the recorder's own
+ * (`recorder`, the computer running RV) or the audio DNA is being sent live
+ * for the session (`live`, a microphone picked in the web app).
+ */
+export type RecorderAudio = 'recorder' | 'live';
+
+export interface RecorderChangedEventPayload extends RecorderStatus {
+  session_id: string;
+}
+
 export interface RecordingStatusEventPayload {
   recording_id: string;
   session_id: string;

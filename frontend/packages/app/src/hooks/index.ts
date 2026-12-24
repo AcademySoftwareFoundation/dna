@@ -110,8 +110,11 @@ export type { EntityFieldTarget } from './useEntityFields';
 
 export {
   useRecordingConfig,
+  useRecordingActive,
   usePlaylistRecordingClips,
   usePublishRecording,
   useSessionRecordings,
+  useSessionRecorder,
+  useRequestRecorder,
   useRetryRecordingCut,
 } from './useRecordings';

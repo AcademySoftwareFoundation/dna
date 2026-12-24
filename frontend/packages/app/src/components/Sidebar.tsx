@@ -21,6 +21,7 @@ import { SquareButton } from './SquareButton';
 import { VersionCard, NoteStatus } from './VersionCard';
 import { TranscriptionMenu } from './TranscriptionMenu';
 import { RecordingStatus } from './RecordingStatus';
+import { useRecordingActive, useRecordingConfig } from '../hooks/useRecordings';
 import { SettingsModal } from './SettingsModal';
 import { useGetVersionsForPlaylist, apiHandler } from '../api';
 import {
@@ -266,6 +267,9 @@ export function Sidebar({
 
   const { getLabel } = useHotkeyConfig();
   const { transcriptionEnabled, inReviewEnabled } = useFeatureFlags();
+  // Null config: the deployment has recording off.
+  const { data: recordingConfig } = useRecordingConfig();
+  const recordingActive = useRecordingActive() && recordingConfig != null;
 
   const toggleSettings = useCallback(() => {
     setIsSettingsOpen((prev) => !prev);
@@ -577,13 +581,18 @@ export function Sidebar({
 
       {collapsed ? (
         <CollapsedFooter>
-          <RecordingStatus sessionId={sessionId} collapsed />
-          {transcriptionEnabled && (
-            <TranscriptionMenu
-              sessionId={sessionId}
-              playlistId={playlistId}
-              collapsed
-            />
+          {/* Recording includes transcription, so its button stands in for
+              the Transcription one. */}
+          {recordingActive ? (
+            <RecordingStatus sessionId={sessionId} collapsed />
+          ) : (
+            transcriptionEnabled && (
+              <TranscriptionMenu
+                sessionId={sessionId}
+                playlistId={playlistId}
+                collapsed
+              />
+            )
           )}
           <Tooltip content={`Settings (${getLabel('openSettings')})`}>
             <SquareButton variant="neutral" onClick={toggleSettings}>
@@ -600,10 +609,16 @@ export function Sidebar({
         </CollapsedFooter>
       ) : (
         <Footer $collapsed={collapsed}>
-          {transcriptionEnabled && (
-            <TranscriptionMenu sessionId={sessionId} playlistId={playlistId} />
+          {recordingActive ? (
+            <RecordingStatus sessionId={sessionId} />
+          ) : (
+            transcriptionEnabled && (
+              <TranscriptionMenu
+                sessionId={sessionId}
+                playlistId={playlistId}
+              />
+            )
           )}
-          <RecordingStatus sessionId={sessionId} />
           <Tooltip content={`Settings (${getLabel('openSettings')})`}>
             <SettingsButton onClick={toggleSettings}>
               <Settings size={16} />

@@ -16,7 +16,7 @@ from dna.models.recording_session import (
     RecordingState,
     TrackKind,
 )
-from dna.recording import ffmpeg
+from dna.recording import ffmpeg, live_audio
 from dna.recording.clock import as_utc
 from dna.recording.paths import clip_filename, clip_name
 from dna.recording.service import (
@@ -66,6 +66,48 @@ async def _video_parts(recording: RecordingSession) -> list[RecordingPart]:
     return measured
 
 
+def _live_audio_part(recording: RecordingSession) -> Optional[RecordingPart]:
+    """The recording's sound kept from the session's live audio, if any."""
+    for part in recording.parts:
+        if part.index == live_audio.LIVE_AUDIO_PART_INDEX:
+            return part
+    return None
+
+
+async def _keep_live_audio(
+    storage: StorageProviderBase, recording: RecordingSession
+) -> RecordingSession:
+    """Move the live audio into the recording's folder, encoded.
+
+    It was written as raw samples outside the folder, which did not exist
+    yet. Kept beside the video as the full sound of the recording. If it
+    cannot be encoded the recording is cut without sound rather than not
+    cut at all.
+    """
+    part = _live_audio_part(recording)
+    if part is None or not recording.folder:
+        return recording
+    source = Path(part.path)
+    if source.suffix != live_audio.RAW_SUFFIX:
+        return recording  # already done, on an earlier cut
+    dest = Path(recording.folder) / f"recording_{recording.id}_audio.m4a"
+    try:
+        await ffmpeg.encode_raw_audio(source, live_audio.SAMPLE_RATE, dest)
+    except (ffmpeg.FfmpegError, OSError) as e:
+        logger.warning(
+            "Recording %s will be cut without its live audio: %s", recording.id, e
+        )
+        parts = [p for p in recording.parts if p is not part]
+    else:
+        source.unlink(missing_ok=True)
+        kept = part.model_copy(update={"path": str(dest)})
+        parts = [kept if p is part else p for p in recording.parts]
+    updated = await storage.update_recording_session(
+        recording.id, {"parts": [p.model_dump() for p in parts]}
+    )
+    return updated or recording.model_copy(update={"parts": parts})
+
+
 def _part_for(span: Span, parts: list[RecordingPart]) -> tuple[RecordingPart, float]:
     """The file a span is cut from, and where in the recording the cut starts.
 
@@ -100,13 +142,25 @@ async def _cut_all(
     )
     started = as_utc(recording.t0)
     folder = Path(recording.folder)
+    sound = _live_audio_part(recording)
 
     segments = []
     for span in compute_spans(recording.events, duration, min_span_seconds()):
         part, start = _part_for(span, parts)
         label = version_labels.get(span.version_id) or f"version-{span.version_id}"
         dest = folder / clip_filename(label, started, span.clip_index)
-        await ffmpeg.cut(Path(part.path), start - part.start, span.end - start, dest)
+        from_live_audio = (
+            {"audio": Path(sound.path), "audio_start": start - sound.start}
+            if sound
+            else {}
+        )
+        await ffmpeg.cut(
+            Path(part.path),
+            start - part.start,
+            span.end - start,
+            dest,
+            **from_live_audio,
+        )
         segments.append(
             RecordingSegment(
                 playlist_id=span.playlist_id,
@@ -148,6 +202,7 @@ async def segment_recording(
     await publish_status(started)
 
     try:
+        started = await _keep_live_audio(storage, started)
         segments = await _cut_all(started, version_labels or {})
         fields: dict = {
             "state": RecordingState.READY.value,

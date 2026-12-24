@@ -443,6 +443,12 @@
             "description": "When the sender began recording, on the sender's own clock. Send it when the sender will also time in-review changes and media on that clock, so DNA never has to reconcile it with its own. Omit it to have DNA time everything on arrival.",
             "title": "Client Started At"
           },
+          "live_audio": {
+            "default": false,
+            "description": "Take the recording's sound from the audio streaming to the session for transcription (`/ws/sessions/{id}/audio`), for a sender that records only the picture. DNA keeps that audio while the recording runs and puts it in the clips. Do not declare an audio track of your own as well.",
+            "title": "Live Audio",
+            "type": "boolean"
+          },
           "source": {
             "description": "What is sending the recording, e.g. `rv`",
             "maxLength": 64,
@@ -2411,6 +2417,139 @@
           "events"
         ],
         "title": "RecordedInReviewChangesRequest",
+        "type": "object"
+      },
+      "RecorderAudio": {
+        "description": "Where a recording started from DNA takes its sound from.",
+        "enum": [
+          "recorder",
+          "live"
+        ],
+        "title": "RecorderAudio",
+        "type": "string"
+      },
+      "RecorderStartRequest": {
+        "description": "How the recorder should record.",
+        "examples": [
+          {
+            "audio": "live"
+          }
+        ],
+        "properties": {
+          "audio": {
+            "$ref": "#/components/schemas/RecorderAudio",
+            "default": "recorder",
+            "description": "`recorder`: the recorder's own microphone, which it also streams for transcription. `live`: the recorder records only the picture, and the sound is the audio streaming to the session from elsewhere (`/ws/sessions/{id}/audio`), such as the browser of whoever asked."
+          }
+        },
+        "title": "RecorderStartRequest",
+        "type": "object"
+      },
+      "RecorderStatus": {
+        "description": "Whether a sender is connected that DNA can ask to record a session.",
+        "examples": [
+          {
+            "connected": true,
+            "connected_at": "2026-10-14T17:00:00Z",
+            "microphone": "Recording and transcribing",
+            "paused": false,
+            "phase": "recording",
+            "source": "rv",
+            "user": "driver@example.com"
+          }
+        ],
+        "properties": {
+          "connected": {
+            "description": "Whether a recorder is connected. Start and stop requests are refused with 409 when it is not.",
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "connected_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the recorder connected",
+            "title": "Connected At"
+          },
+          "microphone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the recorder says its microphone is doing, in words to show as they are",
+            "title": "Microphone"
+          },
+          "paused": {
+            "default": false,
+            "description": "Whether recording was paused from DNA. Pausing ends the recording under way; resuming starts a new one.",
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the recorder says it is doing: `idle`, `starting`, `recording`, `saving` (finishing its file) or `uploading`",
+            "title": "Phase"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Percent of the recording uploaded, while `uploading`",
+            "title": "Progress"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the recorder is, e.g. `rv`",
+            "title": "Source"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who the recorder is signed in as",
+            "title": "User"
+          }
+        },
+        "required": [
+          "connected"
+        ],
+        "title": "RecorderStatus",
         "type": "object"
       },
       "RecordingClip": {
@@ -8979,6 +9118,465 @@
         "summary": "Replace playlists linked to a session",
         "tags": [
           "Sessions"
+        ]
+      }
+    },
+    "/sessions/{session_id}/recorder": {
+      "get": {
+        "description": "Whether a sender, such as RV, is connected that DNA can ask to start and stop recording this session. Kept current by the recording.recorder_changed event.",
+        "operationId": "get_session_recorder_sessions__session_id__recorder_get",
+        "parameters": [
+          {
+            "description": "Session ID as issued by the session provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecorderStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get a session's recorder",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
+    "/sessions/{session_id}/recorder/pause": {
+      "post": {
+        "description": "Ask the recorder to stop the recording under way, and mark the session's recorder as paused. The recording that was running is delivered and cut as usual; resuming starts a new one, so a review paused once has two recordings. Returns 409 with the reason if no recorder is connected or it is not recording, and 504 if it does not answer.",
+        "operationId": "pause_session_recorder_sessions__session_id__recorder_pause_post",
+        "parameters": [
+          {
+            "description": "Session ID as issued by the session provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecorderStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the current state (e.g. the in-review version is pinned)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The recorder did not answer in time"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Pause recording",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
+    "/sessions/{session_id}/recorder/resume": {
+      "post": {
+        "description": "Ask the recorder to start a new recording after a pause. Returns 409 with the reason if no recorder is connected or it could not start, and 504 if it does not answer.",
+        "operationId": "resume_session_recorder_sessions__session_id__recorder_resume_post",
+        "parameters": [
+          {
+            "description": "Session ID as issued by the session provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RecorderStartRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecorderStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the current state (e.g. the in-review version is pinned)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The recorder did not answer in time"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Resume recording",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
+    "/sessions/{session_id}/recorder/start": {
+      "post": {
+        "description": "Ask the session's connected recorder to start recording, and wait for its answer. The recorder starts the recording itself, as if it had been started there, so recording.status_changed follows. Returns 409 with the reason if no recorder is connected or it could not start (no microphone, say), and 504 if it does not answer.",
+        "operationId": "start_session_recorder_sessions__session_id__recorder_start_post",
+        "parameters": [
+          {
+            "description": "Session ID as issued by the session provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RecorderStartRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecorderStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the current state (e.g. the in-review version is pinned)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The recorder did not answer in time"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ask the recorder to start recording",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
+    "/sessions/{session_id}/recorder/stop": {
+      "post": {
+        "description": "Ask the session's connected recorder to stop recording, and wait for its answer. The recorder then delivers its media as usual. While paused nothing is recording, and this just ends the pause. Returns 409 with the reason if no recorder is connected or it is not recording, and 504 if it does not answer.",
+        "operationId": "stop_session_recorder_sessions__session_id__recorder_stop_post",
+        "parameters": [
+          {
+            "description": "Session ID as issued by the session provider. Opaque string; DNA passes it through without interpreting it.",
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecorderStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the current state (e.g. the in-review version is pinned)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The recorder did not answer in time"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ask the recorder to stop recording",
+        "tags": [
+          "Recording"
         ]
       }
     },

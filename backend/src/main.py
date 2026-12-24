@@ -113,6 +113,8 @@ from dna.models.recording_session import (
     PublishRecordingRequest,
     PublishRecordingResponse,
     RecordedInReviewChangesRequest,
+    RecorderStartRequest,
+    RecorderStatus,
     RecordingConfig,
     RecordingSession,
     RecordingState,
@@ -131,7 +133,7 @@ from dna.prodtrack_providers.prodtrack_provider_base import (
     get_prodtrack_provider,
 )
 from dna.qc.qc_runner import run_qc_checks_for_draft
-from dna.recording import av_recording_enabled
+from dna.recording import av_recording_enabled, live_audio
 from dna.recording.ffmpeg import FfmpegError
 from dna.recording.ingest import (
     MediaRejectedError,
@@ -150,6 +152,13 @@ from dna.recording.publish import (
     RecordingPublishError,
     list_playlist_clips,
     publish_version_recording,
+)
+from dna.recording.remote import (
+    NoRecorderError,
+    RecorderRefusedError,
+    RecorderTimeoutError,
+    get_recorder_registry,
+    status_of,
 )
 from dna.recording.service import (
     RecordingConflictError,
@@ -767,6 +776,10 @@ async def websocket_endpoint(websocket: WebSocket):
     - session.in_review_changed: Session in-review version or pin state changed
     - recording.status_changed: A recording of a session started, stopped or
       failed (`recording_id`, `session_id`, `state`, `error`)
+    - recording.recorder_changed: A recorder that DNA can ask to start and
+      stop recording connected to a session, left it, was paused or
+      reported what it is doing (`session_id`, `connected`, `user`,
+      `source`, `connected_at`, `paused`, `phase`, `progress`, `microphone`)
     - segment.updated: A user edited or reverted a stored transcript segment
       (`playlist_id`, `version_id`, `segment`)
     - speakers.renamed: A speaker was renamed across a session's segments
@@ -2509,6 +2522,119 @@ async def create_recording_session(
 
 
 @app.get(
+    "/sessions/{session_id}/recorder",
+    tags=["Recording"],
+    summary="Get a session's recorder",
+    description=(
+        "Whether a sender, such as RV, is connected that DNA can ask to start "
+        "and stop recording this session. Kept current by the "
+        "recording.recorder_changed event."
+    ),
+    response_model=RecorderStatus,
+    responses=error_responses(404),
+)
+async def get_session_recorder(
+    session_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> RecorderStatus:
+    """Say whether a recorder is connected to a DNA session."""
+    _require_av_recording()
+    await _require_dna_session(storage, session_id)
+    return status_of(get_recorder_registry().get(session_id))
+
+
+async def _ask_recorder(
+    session_id: str, action: str, user: str, **options: Any
+) -> RecorderStatus:
+    registry = get_recorder_registry()
+    try:
+        await getattr(registry, action)(session_id, user, **options)
+    except (NoRecorderError, RecorderRefusedError) as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except RecorderTimeoutError as e:
+        raise HTTPException(status_code=504, detail=str(e)) from e
+    return status_of(registry.get(session_id))
+
+
+_RECORDER_ACTIONS = {
+    "start": (
+        "Ask the recorder to start recording",
+        "Ask the session's connected recorder to start recording, and wait "
+        "for its answer. The recorder starts the recording itself, as if it "
+        "had been started there, so recording.status_changed follows. Returns "
+        "409 with the reason if no recorder is connected or it could not "
+        "start (no microphone, say), and 504 if it does not answer.",
+    ),
+    "pause": (
+        "Pause recording",
+        "Ask the recorder to stop the recording under way, and mark the "
+        "session's recorder as paused. The recording that was running is "
+        "delivered and cut as usual; resuming starts a new one, so a review "
+        "paused once has two recordings. Returns 409 with the reason if no "
+        "recorder is connected or it is not recording, and 504 if it does "
+        "not answer.",
+    ),
+    "resume": (
+        "Resume recording",
+        "Ask the recorder to start a new recording after a pause. Returns "
+        "409 with the reason if no recorder is connected or it could not "
+        "start, and 504 if it does not answer.",
+    ),
+    "stop": (
+        "Ask the recorder to stop recording",
+        "Ask the session's connected recorder to stop recording, and wait for "
+        "its answer. The recorder then delivers its media as usual. While "
+        "paused nothing is recording, and this just ends the pause. Returns "
+        "409 with the reason if no recorder is connected or it is not "
+        "recording, and 504 if it does not answer.",
+    ),
+}
+
+
+def _recorder_action_route(action: str, summary: str, description: str) -> None:
+    if action in ("start", "resume"):
+
+        async def ask_session_recorder(
+            session_id: str,
+            storage: StorageProviderDep,
+            current_user: CurrentUserDep,
+            request: Optional[RecorderStartRequest] = None,
+        ) -> RecorderStatus:
+            _require_av_recording()
+            await _require_dna_session(storage, session_id)
+            audio = (request or RecorderStartRequest()).audio
+            return await _ask_recorder(
+                session_id, action, current_user, audio=audio.value
+            )
+
+    else:
+
+        async def ask_session_recorder(  # type: ignore[misc]
+            session_id: str,
+            storage: StorageProviderDep,
+            current_user: CurrentUserDep,
+        ) -> RecorderStatus:
+            _require_av_recording()
+            await _require_dna_session(storage, session_id)
+            return await _ask_recorder(session_id, action, current_user)
+
+    ask_session_recorder.__name__ = f"{action}_session_recorder"
+    app.post(
+        f"/sessions/{{session_id}}/recorder/{action}",
+        tags=["Recording"],
+        summary=summary,
+        description=description,
+        response_model=RecorderStatus,
+        responses=error_responses(404, 409, 504),
+    )(ask_session_recorder)
+
+
+for _action, (_summary, _description) in _RECORDER_ACTIONS.items():
+    _recorder_action_route(_action, _summary, _description)
+
+
+@app.get(
     "/sessions/{session_id}/recordings",
     tags=["Recording"],
     summary="List a session's recordings",
@@ -3806,6 +3932,8 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
                 # sample after it.
                 if 0 < len(chunk) <= _IN_ROOM_MAX_CHUNK_BYTES and len(chunk) % 4 == 0:
                     recording.stream.feed(chunk)
+                    # Also the sound of a recording that asked for it.
+                    live_audio.feed(session_id, chunk)
                 continue
             text = message.get("text")
             if text is None:
@@ -3828,6 +3956,90 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
         pass
     finally:
         await recordings.detach(recording, websocket, stopped)
+        try:
+            await websocket.close(code=1000)
+        except Exception:
+            pass
+
+
+@app.websocket("/ws/sessions/{session_id}/recorder")
+async def recorder_control(websocket: WebSocket, session_id: str):
+    """WebSocket a sender holds open so DNA can start and stop its recording.
+
+    For a sender that makes recordings on the review machine, such as the RV
+    package, when the person running the recording is somewhere else.
+    Protocol:
+
+    1. Connect with the bearer-equivalent ``token`` query parameter, and
+       optionally ``source`` (e.g. ``rv``). The server sends
+       ``{"type": "ready"}``. The session now has a recorder, and
+       ``recording.recorder_changed`` is broadcast on ``/ws``.
+    2. The server sends ``{"type": "start" | "stop", "request_id": "...",
+       "requested_by": "<email>"}`` when someone asks for it. A stop that is
+       a pause carries ``"reason": "pause"``, and the start after it
+       ``"reason": "resume"``; both are otherwise an ordinary stop and start.
+       A start carries ``"audio": "recorder"`` or ``"live"``. For ``live``,
+       record only the picture and create the recording with
+       ``"live_audio": true``: DNA supplies the sound.
+    3. Answer with ``{"type": "result", "request_id": "...", "ok": true}``, or
+       ``"ok": false`` with an ``"error"`` to show the person who asked.
+       Start and stop the recording through the usual recording routes.
+
+    At any time the sender may report what it is doing with ``{"type":
+    "status", "phase": "idle" | "starting" | "recording" | "saving" |
+    "uploading", "progress": <0-100 while uploading>, "microphone": "<words
+    to show>"}``. It is passed on in ``recording.recorder_changed``.
+
+    A session has one recorder. When another connects, this one is sent
+    ``{"type": "replaced"}`` and closed. ``{"type": "ping"}`` is answered
+    with ``pong``.
+
+    Gated by ``DNA_ENABLE_AV_RECORDING``.
+    """
+    if not av_recording_enabled():
+        await websocket.close(code=1008, reason="recording disabled")
+        return
+    user_email = _authenticate_ws_token(websocket.query_params.get("token"))
+    if user_email is None:
+        await websocket.close(code=1008, reason="unauthorized")
+        return
+    storage = get_storage_provider_cached()
+    if await storage.get_session(session_id) is None:
+        await websocket.close(code=1008, reason="session not found")
+        return
+
+    await websocket.accept()
+    registry = get_recorder_registry()
+    source = (websocket.query_params.get("source") or "").strip()[:40] or None
+    recorder = await registry.connect(session_id, websocket, user_email, source)
+    try:
+        await websocket.send_json({"type": "ready"})
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+            text = message.get("text")
+            if text is None:
+                continue
+            try:
+                control = json.loads(text)
+            except ValueError:
+                continue
+            if not isinstance(control, dict):
+                continue
+            if control.get("type") == "result":
+                registry.resolve(recorder, control)
+            elif control.get("type") == "status":
+                await registry.update_status(recorder, control)
+            elif control.get("type") == "ping":
+                await send_to_client(
+                    websocket, {"type": "pong", "ts": control.get("ts")}
+                )
+    except (WebSocketDisconnect, RuntimeError):
+        # RuntimeError: receive() after the socket was closed elsewhere.
+        pass
+    finally:
+        await registry.disconnect(recorder)
         try:
             await websocket.close(code=1000)
         except Exception:

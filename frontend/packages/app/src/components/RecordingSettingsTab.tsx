@@ -17,6 +17,8 @@ function refusalReason(error: unknown): string {
 interface RecordingSettingsTabProps {
   userEmail: string;
   config: RecordingConfig;
+  /** Whether the meeting type chosen in General is In-Room. */
+  inRoom: boolean;
 }
 
 /**
@@ -27,6 +29,7 @@ interface RecordingSettingsTabProps {
 export function RecordingSettingsTab({
   userEmail,
   config,
+  inRoom,
 }: RecordingSettingsTabProps) {
   const queryClient = useQueryClient();
   const { data: settings } = useQuery({
@@ -66,16 +69,23 @@ export function RecordingSettingsTab({
             Enable Feature
           </Text>
           <Text as="p" size="1" color="gray">
-            Show recording status and offer recording clips when publishing
+            Record reviews, with a live transcript, and offer the recording
+            clips when publishing
             {recordingLocked
               ? `. ${recordingEnabled ? 'Enabled' : 'Disabled'} by pipeline configuration.`
               : ''}
           </Text>
+          {!inRoom && (
+            <Text as="p" size="1" color="amber" role="note">
+              Only In-Room meetings can be recorded. Set Meeting Type to In-Room
+              in General to turn this on.
+            </Text>
+          )}
         </div>
         <Switch
           id="recording-enabled"
-          checked={recordingEnabled}
-          disabled={recordingLocked}
+          checked={recordingEnabled && inRoom}
+          disabled={recordingLocked || !inRoom}
           onCheckedChange={setRecordingEnabled}
         />
       </Flex>
@@ -97,7 +107,7 @@ export function RecordingSettingsTab({
           style={{ flex: 1 }}
           value={folder}
           placeholder={config.root}
-          disabled={!recordingEnabled}
+          disabled={!recordingEnabled || !inRoom}
           onChange={(e) => {
             setFolder(e.target.value);
             mutation.reset();

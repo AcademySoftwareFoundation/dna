@@ -4,6 +4,10 @@ import type {
   DNAEvent,
   PublishRecordingParams,
   PublishRecordingResponse,
+  RecorderAction,
+  RecorderAudio,
+  RecorderChangedEventPayload,
+  RecorderStatus,
   RecordingClip,
   RecordingConfig,
   RecordingSession,
@@ -13,9 +17,11 @@ import type {
 import { apiHandler } from '../api';
 import { useEventSubscription } from './useDNAEvents';
 import { useFeatureFlags } from '../contexts';
+import { useMeetingMode } from './useMeetingMode';
 
 const NO_CLIPS: VersionRecordingClips[] = [];
 const NO_RECORDINGS: RecordingSession[] = [];
+const NO_RECORDER: RecorderStatus = { connected: false };
 
 /**
  * How this deployment keeps recordings. `data` is null when recording is
@@ -31,9 +37,20 @@ export function useRecordingConfig() {
   });
 }
 
+/**
+ * Whether recording is on for this user: they have the feature switched on
+ * and their meeting type is In-Room, the one kind of meeting that can be
+ * recorded so far. The deployment must offer it too: see useRecordingConfig.
+ */
+export function useRecordingActive(): boolean {
+  const { recordingEnabled } = useFeatureFlags();
+  const { mode } = useMeetingMode();
+  return recordingEnabled && mode === 'in_room';
+}
+
 /** Recording clips of each version on a playlist that has any. */
 export function usePlaylistRecordingClips(playlistId: string | null) {
-  const { recordingEnabled } = useFeatureFlags();
+  const recordingEnabled = useRecordingActive();
   const enabled = playlistId != null && recordingEnabled;
   const { data = NO_CLIPS, ...rest } = useQuery<VersionRecordingClips[]>({
     queryKey: ['playlistRecordingClips', playlistId],
@@ -86,7 +103,7 @@ export function usePublishRecording() {
 export function useSessionRecordings(sessionId: string | null | undefined) {
   const queryClient = useQueryClient();
   const { data: config } = useRecordingConfig();
-  const { recordingEnabled } = useFeatureFlags();
+  const recordingEnabled = useRecordingActive();
   const enabled = Boolean(sessionId) && config != null && recordingEnabled;
 
   const { data = NO_RECORDINGS, ...rest } = useQuery<RecordingSession[]>({
@@ -116,6 +133,70 @@ export function useSessionRecordings(sessionId: string | null | undefined) {
   );
 
   return { data: enabled ? data : NO_RECORDINGS, ...rest };
+}
+
+/**
+ * The sender connected to record a session (RV, say), kept current by
+ * `recording.recorder_changed`. Not connected when there is no session or
+ * recording is off.
+ */
+export function useSessionRecorder(sessionId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  const { data: config } = useRecordingConfig();
+  const recordingEnabled = useRecordingActive();
+  const enabled = Boolean(sessionId) && config != null && recordingEnabled;
+
+  const { data = NO_RECORDER, ...rest } = useQuery<RecorderStatus>({
+    queryKey: ['sessionRecorder', sessionId],
+    queryFn: () => apiHandler.getSessionRecorder(sessionId!),
+    enabled,
+    retry: false,
+  });
+
+  const onChanged = useCallback(
+    (event: DNAEvent<RecorderChangedEventPayload>) => {
+      const { session_id, ...status } = event.payload;
+      if (session_id !== sessionId) return;
+      queryClient.setQueryData<RecorderStatus>(
+        ['sessionRecorder', sessionId],
+        status
+      );
+    },
+    [queryClient, sessionId]
+  );
+  useEventSubscription<RecorderChangedEventPayload>(
+    'recording.recorder_changed',
+    onChanged,
+    { enabled }
+  );
+
+  return { data: enabled ? data : NO_RECORDER, ...rest };
+}
+
+/** Ask the session's recorder to start, pause, resume or stop recording. */
+/** What to ask of the recorder; `audio` is whose microphone a start uses. */
+export interface RecorderRequest {
+  action: RecorderAction;
+  audio?: RecorderAudio;
+}
+
+export function useRequestRecorder(sessionId: string | null | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation<RecorderStatus, Error, RecorderRequest>({
+    mutationFn: ({ action, audio }) =>
+      audio
+        ? apiHandler.requestRecorder(sessionId!, action, audio)
+        : apiHandler.requestRecorder(sessionId!, action),
+    onSettled: () => {
+      // The recorder may have gone, which is one way a request fails.
+      void queryClient.invalidateQueries({
+        queryKey: ['sessionRecorder', sessionId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['sessionRecordings', sessionId],
+      });
+    },
+  });
 }
 
 export function useRetryRecordingCut(sessionId: string | null | undefined) {

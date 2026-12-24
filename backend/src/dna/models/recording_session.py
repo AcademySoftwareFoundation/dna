@@ -277,6 +277,14 @@ class CreateRecordingSessionRequest(BaseModel):
     tracks: list[RecordingTrackRequest] = Field(
         default_factory=list, description="Tracks the sender intends to deliver"
     )
+    live_audio: bool = Field(
+        default=False,
+        description="Take the recording's sound from the audio streaming to "
+        "the session for transcription (`/ws/sessions/{id}/audio`), for a "
+        "sender that records only the picture. DNA keeps that audio while "
+        "the recording runs and puts it in the clips. Do not declare an "
+        "audio track of your own as well.",
+    )
 
     @model_validator(mode="after")
     def _track_ids_are_unique(self) -> "CreateRecordingSessionRequest":
@@ -429,6 +437,84 @@ class PublishRecordingResponse(BaseModel):
     skipped_count: int = Field(description="Clips that had been published already")
     clip_version_ids: list[str] = Field(
         description="IDs of the version's clip versions in the tracking system"
+    )
+
+
+class RecorderAudio(str, Enum):
+    """Where a recording started from DNA takes its sound from."""
+
+    RECORDER = "recorder"
+    LIVE = "live"
+
+
+class RecorderStartRequest(BaseModel):
+    """How the recorder should record."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{"audio": "live"}]})
+
+    audio: RecorderAudio = Field(
+        default=RecorderAudio.RECORDER,
+        description="`recorder`: the recorder's own microphone, which it also "
+        "streams for transcription. `live`: the recorder records only the "
+        "picture, and the sound is the audio streaming to the session from "
+        "elsewhere (`/ws/sessions/{id}/audio`), such as the browser of "
+        "whoever asked.",
+    )
+
+
+class RecorderStatus(BaseModel):
+    """Whether a sender is connected that DNA can ask to record a session."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "connected": True,
+                    "user": "driver@example.com",
+                    "source": "rv",
+                    "connected_at": "2026-10-14T17:00:00Z",
+                    "paused": False,
+                    "phase": "recording",
+                    "progress": None,
+                    "microphone": "Recording and transcribing",
+                }
+            ]
+        }
+    )
+
+    connected: bool = Field(
+        description="Whether a recorder is connected. Start and stop requests "
+        "are refused with 409 when it is not."
+    )
+    user: Optional[str] = Field(
+        default=None, description="Who the recorder is signed in as"
+    )
+    source: Optional[str] = Field(
+        default=None, description="What the recorder is, e.g. `rv`"
+    )
+    connected_at: Optional[datetime] = Field(
+        default=None, description="When the recorder connected"
+    )
+    paused: bool = Field(
+        default=False,
+        description="Whether recording was paused from DNA. Pausing ends the "
+        "recording under way; resuming starts a new one.",
+    )
+    phase: Optional[str] = Field(
+        default=None,
+        description="What the recorder says it is doing: `idle`, `starting`, "
+        "`recording`, `saving` (finishing its file) or `uploading`",
+    )
+    progress: Optional[int] = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="Percent of the recording uploaded, while `uploading`",
+    )
+    microphone: Optional[str] = Field(
+        default=None,
+        description="What the recorder says its microphone is doing, in words "
+        "to show as they are",
     )
 
 

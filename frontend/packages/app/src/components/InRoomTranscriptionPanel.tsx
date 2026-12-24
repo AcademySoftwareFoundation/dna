@@ -97,7 +97,7 @@ function formatElapsed(ms: number): string {
 
 /** Live input level. Writes to the DOM directly: ten updates a second is
  *  too chatty to push through React state. */
-function LevelMeter() {
+export function LevelMeter() {
   const fillRef = useRef<HTMLDivElement>(null);
   const onLevel = useCallback((peak: number) => {
     if (fillRef.current) {

@@ -905,6 +905,71 @@ describe('ApiHandler', () => {
       expect(result.published_count).toBe(2);
     });
 
+    it('getSessionRecorder reads the recorder, absent when recording is off', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      mockAxiosInstance.get.mockResolvedValueOnce({
+        data: { connected: true, source: 'rv' },
+      });
+      expect(await api.getSessionRecorder('s 1')).toEqual({
+        connected: true,
+        source: 'rv',
+      });
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(
+        '/sessions/s%201/recorder',
+        undefined
+      );
+
+      mockAxiosInstance.get.mockRejectedValueOnce({
+        isAxiosError: true,
+        response: { status: 404 },
+      });
+      expect(await api.getSessionRecorder('s1')).toEqual({ connected: false });
+    });
+
+    it('requestRecorder posts the action and waits longer than usual', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      mockAxiosInstance.post.mockResolvedValue({ data: { connected: true } });
+
+      await api.requestRecorder('s1', 'start');
+      await api.requestRecorder('s1', 'stop');
+
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+        '/sessions/s1/recorder/start',
+        undefined,
+        { timeout: 60_000 }
+      );
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+        '/sessions/s1/recorder/stop',
+        undefined,
+        { timeout: 60_000 }
+      );
+    });
+
+    it('requestRecorder says whose microphone on start and resume only', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      mockAxiosInstance.post.mockResolvedValue({ data: { connected: true } });
+
+      await api.requestRecorder('s1', 'start', 'live');
+      await api.requestRecorder('s1', 'resume', 'recorder');
+      await api.requestRecorder('s1', 'pause', 'live');
+
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+        '/sessions/s1/recorder/start',
+        { audio: 'live' },
+        { timeout: 60_000 }
+      );
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+        '/sessions/s1/recorder/resume',
+        { audio: 'recorder' },
+        { timeout: 60_000 }
+      );
+      expect(mockAxiosInstance.post).toHaveBeenCalledWith(
+        '/sessions/s1/recorder/pause',
+        undefined,
+        { timeout: 60_000 }
+      );
+    });
+
     it('retryRecordingCut posts to the segment route', async () => {
       const api = createApiHandler({ baseURL: 'http://localhost:8000' });
       mockAxiosInstance.post.mockResolvedValue({ data: { _id: 'rec1' } });

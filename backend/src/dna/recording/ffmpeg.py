@@ -10,6 +10,7 @@ import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 FFMPEG_MISSING = (
     "ffmpeg was not found. Install ffmpeg (with ffprobe) on the machine "
@@ -76,15 +77,27 @@ async def probe(path: Path) -> MediaInfo:
         raise FfmpegError(f"Could not read media information from {path.name}") from e
 
 
-def cut_command(source: Path, start: float, duration: float, dest: Path) -> list[str]:
+def cut_command(
+    source: Path,
+    start: float,
+    duration: float,
+    dest: Path,
+    audio: Optional[Path] = None,
+    audio_start: float = 0.0,
+) -> list[str]:
     """The ffmpeg command that cuts one clip.
 
     The clip is re-encoded, so it starts and ends on the exact frames asked
     for rather than on the nearest keyframes. H.264 with yuv420p and the
     index up front is what production tracking players expect; audio is kept
     when the source has it.
+
+    ``audio`` is a separate file to take the sound from instead, and
+    ``audio_start`` where in it the clip begins; negative when the clip
+    begins before the audio does, which is filled with silence. Sound that
+    runs out before the picture is padded the same way.
     """
-    return [
+    command = [
         "ffmpeg",
         "-nostdin",
         "-y",
@@ -94,15 +107,29 @@ def cut_command(source: Path, start: float, duration: float, dest: Path) -> list
         f"{start:.3f}",
         "-i",
         str(source),
+    ]
+    filters: list[str] = []
+    if audio is not None:
+        if audio_start > 0:
+            command += ["-ss", f"{audio_start:.3f}"]
+        elif audio_start < 0:
+            filters.append(f"adelay={round(-audio_start * 1000)}:all=1")
+        command += ["-i", str(audio)]
+        filters.append("apad")
+    command += [
         "-t",
         f"{duration:.3f}",
         "-map",
         "0:v:0",
         "-map",
-        "0:a:0?",
+        "1:a:0" if audio is not None else "0:a:0?",
         # yuv420p needs even dimensions; a captured window may not have them.
         "-vf",
         "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+    ]
+    if filters:
+        command += ["-af", ",".join(filters)]
+    command += [
         "-c:v",
         "libx264",
         "-preset",
@@ -121,18 +148,63 @@ def cut_command(source: Path, start: float, duration: float, dest: Path) -> list
         "mp4",
         str(dest),
     ]
+    return command
 
 
-async def cut(source: Path, start: float, duration: float, dest: Path) -> None:
+async def cut(
+    source: Path,
+    start: float,
+    duration: float,
+    dest: Path,
+    audio: Optional[Path] = None,
+    audio_start: float = 0.0,
+) -> None:
     """Cut ``duration`` seconds of ``source`` from ``start`` into ``dest``.
 
     Written under a temporary name and moved into place, so a clip that
-    exists is always a complete one.
+    exists is always a complete one. See ``cut_command`` for ``audio``.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     partial = dest.with_name(f".{dest.name}.partial")
     try:
-        await _run(*cut_command(source, start, duration, partial))
+        await _run(*cut_command(source, start, duration, partial, audio, audio_start))
+        os.replace(partial, dest)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def encode_raw_audio_command(source: Path, sample_rate: int, dest: Path) -> list[str]:
+    """The ffmpeg command that turns raw mono float32 samples into an M4A."""
+    return [
+        "ffmpeg",
+        "-nostdin",
+        "-y",
+        "-v",
+        "error",
+        "-f",
+        "f32le",
+        "-ar",
+        str(sample_rate),
+        "-ac",
+        "1",
+        "-i",
+        str(source),
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-f",
+        "ipod",
+        str(dest),
+    ]
+
+
+async def encode_raw_audio(source: Path, sample_rate: int, dest: Path) -> None:
+    """Encode raw samples into ``dest``, complete or not there at all."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partial = dest.with_name(f".{dest.name}.partial")
+    try:
+        await _run(*encode_raw_audio_command(source, sample_rate, partial))
         os.replace(partial, dest)
     finally:
         partial.unlink(missing_ok=True)

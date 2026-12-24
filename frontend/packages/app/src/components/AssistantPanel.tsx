@@ -4,8 +4,10 @@ import * as Tabs from '@radix-ui/react-tabs';
 import { AssistantNote } from './AssistantNote';
 import { OtherNotesPanel } from './OtherNotesPanel';
 import { TranscriptPanel } from './TranscriptPanel';
+import { RecordingsPanel } from './RecordingsPanel';
 import { PromptDebugPanel } from './PromptDebugPanel';
 import { useAISuggestion } from '../hooks';
+import { useRecordingActive, useRecordingConfig } from '../hooks/useRecordings';
 import { useHotkeyAction } from '../hotkeys';
 import { useFeatureFlags } from '../contexts';
 import { useNomenclature } from '../nomenclature';
@@ -73,6 +75,10 @@ export function AssistantPanel({
 }: AssistantPanelProps) {
   const t = useNomenclature();
   const { transcriptionEnabled, aiEnabled } = useFeatureFlags();
+  const recordingEnabled = useRecordingActive();
+  // Null when the deployment has recording off.
+  const { data: recordingConfig } = useRecordingConfig();
+  const showRecordings = recordingEnabled && recordingConfig != null;
 
   const {
     suggestion,
@@ -109,11 +115,15 @@ export function AssistantPanel({
     enabled: !isLoading,
   });
 
-  if (!transcriptionEnabled && !aiEnabled) {
+  if (!transcriptionEnabled && !aiEnabled && !showRecordings) {
     return null;
   }
 
-  const defaultTab = aiEnabled ? 'assistant' : 'transcript';
+  const defaultTab = aiEnabled
+    ? 'assistant'
+    : transcriptionEnabled
+      ? 'transcript'
+      : 'recordings';
 
   return (
     <PanelWrapper>
@@ -126,6 +136,9 @@ export function AssistantPanel({
           )}
           {transcriptionEnabled && (
             <StyledTabsTrigger value="transcript">Transcript</StyledTabsTrigger>
+          )}
+          {showRecordings && (
+            <StyledTabsTrigger value="recordings">Recordings</StyledTabsTrigger>
           )}
           {SHOW_OTHER_NOTES_TAB && (
             <StyledTabsTrigger value="other">
@@ -158,6 +171,15 @@ export function AssistantPanel({
         {transcriptionEnabled && (
           <StyledTabsContent value="transcript">
             <TranscriptPanel
+              playlistId={playlistId ?? null}
+              versionId={versionId ?? null}
+            />
+          </StyledTabsContent>
+        )}
+
+        {showRecordings && (
+          <StyledTabsContent value="recordings">
+            <RecordingsPanel
               playlistId={playlistId ?? null}
               versionId={versionId ?? null}
             />

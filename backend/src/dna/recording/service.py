@@ -22,6 +22,7 @@ from dna.models.recording_session import (
     RecordingTrack,
 )
 from dna.models.session import Session
+from dna.recording import live_audio
 from dna.recording.clock import epoch_seconds, to_session_time
 from dna.storage_providers.storage_provider_base import StorageProviderBase
 
@@ -127,6 +128,13 @@ async def start_recording(
             )
         )
 
+    tracks = [
+        RecordingTrack(id=track.id, kind=track.kind, role=track.role, clock=track_clock)
+        for track in request.tracks
+    ]
+    if request.live_audio:
+        tracks.append(live_audio.live_audio_track())
+
     recording = await storage.create_recording_session(
         {
             "session_id": dna_session.id,
@@ -135,16 +143,13 @@ async def start_recording(
             "t0": t0,
             "started_by": started_by,
             "clocks": {name: clock.model_dump() for name, clock in clocks.items()},
-            "tracks": [
-                RecordingTrack(
-                    id=track.id, kind=track.kind, role=track.role, clock=track_clock
-                ).model_dump(mode="json")
-                for track in request.tracks
-            ],
+            "tracks": [track.model_dump(mode="json") for track in tracks],
             "parts": [],
             "events": [event.model_dump() for event in events],
         }
     )
+    if request.live_audio:
+        live_audio.open_capture(recording)
     await publish_status(recording)
     return recording
 
@@ -168,6 +173,7 @@ async def stop_recording(
     )
     if updated is None:
         raise LookupError("Recording not found")
+    updated = await live_audio.finish_capture(storage, updated)
     await publish_status(updated)
     return updated
 

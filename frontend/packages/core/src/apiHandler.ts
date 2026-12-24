@@ -43,6 +43,9 @@ import {
   PublishedTranscriptSummary,
   PublishRecordingParams,
   PublishRecordingResponse,
+  RecorderAction,
+  RecorderAudio,
+  RecorderStatus,
   RecordingConfig,
   RecordingSession,
   RecordingClip,
@@ -627,6 +630,39 @@ class ApiHandler {
       { responseType: 'blob' }
     );
     return URL.createObjectURL(response.data);
+  }
+
+  /**
+   * The sender connected to record a session, if any; not connected when
+   * recording is off.
+   */
+  async getSessionRecorder(sessionId: string): Promise<RecorderStatus> {
+    const status = await this.getOrNullOn404<RecorderStatus>(
+      `/sessions/${encodeURIComponent(sessionId)}/recorder`
+    );
+    return status ?? { connected: false };
+  }
+
+  /**
+   * Ask the session's recorder to start, pause, resume or stop recording.
+   * Resolves once it has; rejects with the recorder's reason in
+   * `response.data.detail`.
+   */
+  async requestRecorder(
+    sessionId: string,
+    action: RecorderAction,
+    audio?: RecorderAudio
+  ): Promise<RecorderStatus> {
+    return this.post<RecorderStatus>(
+      `/sessions/${encodeURIComponent(sessionId)}/recorder/${action}`,
+      // Only a start (or a resume, which is one) says whose microphone.
+      audio && (action === 'start' || action === 'resume')
+        ? { audio }
+        : undefined,
+      // Starting waits on the recorder's microphone and on transcription,
+      // which can outlast the default timeout.
+      { timeout: 60_000 }
+    );
   }
 
   /** Retry cutting a recording whose cut failed. */

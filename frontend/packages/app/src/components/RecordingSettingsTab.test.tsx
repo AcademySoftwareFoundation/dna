@@ -19,7 +19,9 @@ describe('RecordingSettingsTab', () => {
 
   it('turns the feature off and on, and remembers it', async () => {
     vi.spyOn(apiHandler, 'getUserSettings').mockResolvedValue(settings(''));
-    render(<RecordingSettingsTab userEmail="u@test.com" config={config} />);
+    render(
+      <RecordingSettingsTab inRoom userEmail="u@test.com" config={config} />
+    );
 
     const toggle = screen.getByRole('switch', { name: 'Enable Feature' });
     expect(toggle).toBeChecked();
@@ -41,7 +43,9 @@ describe('RecordingSettingsTab', () => {
     const save = vi
       .spyOn(apiHandler, 'upsertUserSettings')
       .mockResolvedValue(settings('reviews'));
-    render(<RecordingSettingsTab userEmail="u@test.com" config={config} />);
+    render(
+      <RecordingSettingsTab inRoom userEmail="u@test.com" config={config} />
+    );
 
     const field = await screen.findByDisplayValue('dailies');
     const button = screen.getByRole('button', { name: 'Save' });
@@ -68,7 +72,9 @@ describe('RecordingSettingsTab', () => {
         data: { detail: 'The recording location must be inside /recordings' },
       },
     });
-    render(<RecordingSettingsTab userEmail="u@test.com" config={config} />);
+    render(
+      <RecordingSettingsTab inRoom userEmail="u@test.com" config={config} />
+    );
 
     await userEvent.type(
       screen.getByLabelText('Recording location'),
@@ -85,6 +91,7 @@ describe('RecordingSettingsTab', () => {
     vi.spyOn(apiHandler, 'getUserSettings').mockResolvedValue(settings(''));
     render(
       <RecordingSettingsTab
+        inRoom
         userEmail="u@test.com"
         config={{ root: '/recordings', allow_any_path: true }}
       />
