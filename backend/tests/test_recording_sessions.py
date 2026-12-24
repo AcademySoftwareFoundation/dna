@@ -6,7 +6,7 @@ from unittest import mock
 
 import pytest
 from fastapi.testclient import TestClient
-from main import app, get_storage_provider_cached
+from main import app, get_prodtrack_provider_cached, get_storage_provider_cached
 
 from dna.events import EventType, get_event_publisher, reset_event_publisher
 from dna.models.recording_session import (
@@ -402,6 +402,7 @@ def enabled(monkeypatch):
     monkeypatch.setenv("DNA_ENABLE_AV_RECORDING", "true")
     storage = FakeStorage()
     app.dependency_overrides[get_storage_provider_cached] = lambda: storage
+    app.dependency_overrides[get_prodtrack_provider_cached] = lambda: mock.MagicMock()
     return storage
 
 
@@ -410,6 +411,9 @@ class TestRecordingApi:
         monkeypatch.delenv("DNA_ENABLE_AV_RECORDING", raising=False)
         storage = FakeStorage()
         app.dependency_overrides[get_storage_provider_cached] = lambda: storage
+        app.dependency_overrides[get_prodtrack_provider_cached] = (
+            lambda: mock.MagicMock()
+        )
 
         responses = [
             client.post(f"/sessions/{SESSION_ID}/recordings", json={"source": "rv"}),

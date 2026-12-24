@@ -1,6 +1,6 @@
 """Tests for where recordings are kept and what the files are called."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from dna.recording.paths import (
@@ -12,6 +12,7 @@ from dna.recording.paths import (
 )
 
 DAY = date(2026, 10, 14)
+STARTED = datetime(2026, 10, 14, 17, 5, 3, tzinfo=timezone.utc)
 
 
 class TestRecordingRoot:
@@ -49,7 +50,9 @@ class TestLayout:
 
     def test_clip_name_and_filename(self):
         assert (
-            clip_name("mk020_0010_comp_v003", DAY, 1)
-            == "mk020_0010_comp_v003_recording_2026-10-14_clip01"
+            clip_name("mk020_0010_comp_v003", STARTED, 1)
+            == "mk020_0010_comp_v003_recording_2026-10-14_170503_clip01"
         )
-        assert clip_filename("mk020_0010_comp_v003", DAY, 12).endswith("_clip12.mp4")
+        assert clip_filename("mk020_0010_comp_v003", STARTED, 12).endswith(
+            "_clip12.mp4"
+        )

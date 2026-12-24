@@ -810,6 +810,15 @@ class MongoDBStorageProvider(StorageProviderBase):
             recording_id, {"$set": dict(update_fields)}
         )
 
+    async def update_recording_sessions_in_state(
+        self, state: str, update_fields: dict[str, Any]
+    ) -> int:
+        result = await self.recording_sessions_collection.update_many(
+            {"state": state},
+            {"$set": {**update_fields, "updated_at": datetime.now(timezone.utc)}},
+        )
+        return result.modified_count
+
     async def append_recording_event(
         self, recording_id: str, event: dict[str, Any]
     ) -> Optional[RecordingSession]:

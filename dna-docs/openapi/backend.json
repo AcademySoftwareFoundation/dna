@@ -2263,6 +2263,82 @@
         "title": "PublishedTranscriptSummary",
         "type": "object"
       },
+      "RecordedInReviewChange": {
+        "description": "An in-review change that happened earlier in a recording.",
+        "properties": {
+          "occurred_at": {
+            "description": "When it changed, on the sender's clock if the recording was started with `client_started_at`, otherwise in UTC",
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "playlist_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Playlist holding the version",
+            "title": "Playlist Id"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Version that came into review; null when in-review was cleared",
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "occurred_at"
+        ],
+        "title": "RecordedInReviewChange",
+        "type": "object"
+      },
+      "RecordedInReviewChangesRequest": {
+        "description": "In-review changes to add to a recording's log after the fact.",
+        "examples": [
+          {
+            "events": [
+              {
+                "occurred_at": "2026-10-14T17:00:05Z",
+                "playlist_id": "45",
+                "version_id": "6990"
+              },
+              {
+                "occurred_at": "2026-10-14T17:04:30Z",
+                "playlist_id": "45",
+                "version_id": "6991"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "events": {
+            "description": "The changes, in any order",
+            "items": {
+              "$ref": "#/components/schemas/RecordedInReviewChange"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "required": [
+          "events"
+        ],
+        "title": "RecordedInReviewChangesRequest",
+        "type": "object"
+      },
       "RecordingPart": {
         "description": "One media file of a recording.\n\nA recording delivered whole is a single part; one sent in chunks, or\ninterrupted and resumed, is several. A file may carry more than one track\n(video with its audio).",
         "properties": {
@@ -2393,6 +2469,7 @@
                 "version_id": "6990"
               }
             ],
+            "media_complete": false,
             "parts": [],
             "segments": [],
             "session_id": "67f0c31be4b0a1b2c3d4e701",
@@ -2479,6 +2556,12 @@
             ],
             "description": "Folder the recording's files are kept in. Null until media has been received.",
             "title": "Folder"
+          },
+          "media_complete": {
+            "default": false,
+            "description": "Whether the sender has delivered the last of the media",
+            "title": "Media Complete",
+            "type": "boolean"
           },
           "parts": {
             "description": "Media files received so far",
@@ -7437,9 +7520,346 @@
         ]
       }
     },
+    "/recordings/{recording_id}/events": {
+      "post": {
+        "description": "Add in-review changes that happened earlier to a recording's log, for a sender that could not report them live with `PUT /sessions/{session_id}/in-review`. Only the log changes: the session's current in-review version is not touched and nothing is broadcast. Returns 409 once cutting has begun.",
+        "operationId": "add_recording_events_recordings__recording_id__events_post",
+        "parameters": [
+          {
+            "description": "Recording session ID returned when the recording was started.",
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "title": "Recording Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordedInReviewChangesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the current state (e.g. the in-review version is pinned)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Add earlier in-review changes to a recording",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
+    "/recordings/{recording_id}/media/{part_index}": {
+      "put": {
+        "description": "Upload one media file of a recording as the raw request body (not multipart), so large files stream straight to disk. A recording delivered whole is part 0 with `final=true`. Sending a part index again replaces that file, so a failed upload can be retried. Once a stopped recording has its final part it is cut into one clip per visit to a version, in the background; watch recording.status_changed or poll the recording for `ready`. Returns 409 once cutting has begun and 422 if the body is empty or not media.",
+        "operationId": "upload_recording_media_recordings__recording_id__media__part_index__put",
+        "parameters": [
+          {
+            "description": "Recording session ID returned when the recording was started.",
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "title": "Recording Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Position of the file within the recording",
+            "in": "path",
+            "name": "part_index",
+            "required": true,
+            "schema": {
+              "description": "Position of the file within the recording",
+              "maximum": 9999,
+              "minimum": 0,
+              "title": "Part Index",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Seconds from the start of the recording to the file's first frame",
+            "in": "query",
+            "name": "start",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Seconds from the start of the recording to the file's first frame",
+              "minimum": 0,
+              "title": "Start",
+              "type": "number"
+            }
+          },
+          {
+            "description": "Whether this is the last media of the recording",
+            "in": "query",
+            "name": "final",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "Whether this is the last media of the recording",
+              "title": "Final",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Track the file carries; repeat for several. Omit when the file carries every track of the recording.",
+            "in": "query",
+            "name": "track_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Track the file carries; repeat for several. Omit when the file carries every track of the recording.",
+              "title": "Track Id"
+            }
+          },
+          {
+            "description": "The sender's name for the file. Only its extension is used, to pick the stored format (default `mp4`).",
+            "in": "query",
+            "name": "filename",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The sender's name for the file. Only its extension is used, to pick the stored format (default `mp4`).",
+              "title": "Filename"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The media file.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the current state (e.g. the in-review version is pinned)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Request is well-formed but cannot be fulfilled in the current state"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upload a recording's media",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
+    "/recordings/{recording_id}/segment": {
+      "post": {
+        "description": "Cut a recording into clips again after a cut that failed, once whatever caused the failure is fixed. Runs in the background; watch recording.status_changed or poll the recording. Returns 409 unless the recording is `failed` and has media.",
+        "operationId": "retry_recording_segmentation_recordings__recording_id__segment_post",
+        "parameters": [
+          {
+            "description": "Recording session ID returned when the recording was started.",
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "title": "Recording Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflicts with the current state (e.g. the in-review version is pinned)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Retry cutting a failed recording",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
     "/recordings/{recording_id}/stop": {
       "post": {
-        "description": "Stop a recording session. It then waits for its media. Returns 409 if it has already been stopped. Broadcasts recording.status_changed.",
+        "description": "Stop a recording session. It then waits for its media; if the media has already arrived it is cut into clips in the background. Returns 409 if it has already been stopped. Broadcasts recording.status_changed.",
         "operationId": "stop_recording_session_recordings__recording_id__stop_post",
         "parameters": [
           {

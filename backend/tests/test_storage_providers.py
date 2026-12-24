@@ -1288,3 +1288,24 @@ class TestRecordingSessionStorage:
         update = collection.find_one_and_update.await_args.args[1]
         assert update["$push"] == {"events": event}
         assert "updated_at" in update["$set"]
+
+    @pytest.mark.asyncio
+    async def test_update_all_in_a_state(self, provider, collection):
+        collection.update_many = mock.AsyncMock(
+            return_value=mock.MagicMock(modified_count=3)
+        )
+
+        changed = await provider.update_recording_sessions_in_state(
+            "segmenting", {"state": "failed"}
+        )
+
+        assert changed == 3
+        query, update = collection.update_many.await_args.args
+        assert query == {"state": "segmenting"}
+        assert update["$set"]["state"] == "failed"
+        assert "updated_at" in update["$set"]
+
+    @pytest.mark.asyncio
+    async def test_base_update_all_in_a_state_raises_not_implemented(self):
+        with pytest.raises(NotImplementedError):
+            await StorageProviderBase().update_recording_sessions_in_state("x", {})

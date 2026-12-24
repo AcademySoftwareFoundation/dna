@@ -163,6 +163,7 @@ class RecordingSession(BaseModel):
                         }
                     ],
                     "duration": None,
+                    "media_complete": False,
                     "folder": None,
                     "segments": [],
                     "error": None,
@@ -197,6 +198,10 @@ class RecordingSession(BaseModel):
     duration: Optional[float] = Field(
         default=None,
         description="Length of the recording in seconds. Null until it is stopped.",
+    )
+    media_complete: bool = Field(
+        default=False,
+        description="Whether the sender has delivered the last of the media",
     )
     folder: Optional[str] = Field(
         default=None,
@@ -280,4 +285,49 @@ class StopRecordingSessionRequest(BaseModel):
         description="When recording stopped, on the sender's clock. Used only "
         "when the recording was started with `client_started_at`; otherwise "
         "DNA uses the time the request arrives.",
+    )
+
+
+class RecordedInReviewChange(BaseModel):
+    """An in-review change that happened earlier in a recording."""
+
+    playlist_id: Optional[str] = Field(
+        default=None, description="Playlist holding the version"
+    )
+    version_id: Optional[str] = Field(
+        default=None,
+        description="Version that came into review; null when in-review was cleared",
+    )
+    occurred_at: datetime = Field(
+        description="When it changed, on the sender's clock if the recording "
+        "was started with `client_started_at`, otherwise in UTC"
+    )
+
+
+class RecordedInReviewChangesRequest(BaseModel):
+    """In-review changes to add to a recording's log after the fact."""
+
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "events": [
+                        {
+                            "playlist_id": "45",
+                            "version_id": "6990",
+                            "occurred_at": "2026-10-14T17:00:05Z",
+                        },
+                        {
+                            "playlist_id": "45",
+                            "version_id": "6991",
+                            "occurred_at": "2026-10-14T17:04:30Z",
+                        },
+                    ]
+                }
+            ]
+        }
+    )
+
+    events: list[RecordedInReviewChange] = Field(
+        min_length=1, max_length=1000, description="The changes, in any order"
     )

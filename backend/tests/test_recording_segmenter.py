@@ -122,14 +122,19 @@ class TestSegmentRecording:
                 "full.mp4",
                 0.0,
                 4.0,
-                "mk020_0010_comp_v003_recording_2026-10-14_clip01.mp4",
+                "mk020_0010_comp_v003_recording_2026-10-14_170000_clip01.mp4",
             ),
-            ("full.mp4", 4.0, 5.0, "version-200_recording_2026-10-14_clip01.mp4"),
+            (
+                "full.mp4",
+                4.0,
+                5.0,
+                "version-200_recording_2026-10-14_170000_clip01.mp4",
+            ),
             (
                 "full.mp4",
                 9.0,
                 3.0,
-                "mk020_0010_comp_v003_recording_2026-10-14_clip02.mp4",
+                "mk020_0010_comp_v003_recording_2026-10-14_170000_clip02.mp4",
             ),
         ]
         assert [
@@ -140,7 +145,7 @@ class TestSegmentRecording:
             ("100", 2, 9.0, 12.0),
         ]
         first = result.segments[0]
-        assert first.name == "mk020_0010_comp_v003_recording_2026-10-14_clip01"
+        assert first.name == "mk020_0010_comp_v003_recording_2026-10-14_170000_clip01"
         assert Path(first.path) == tmp_path / f"{first.name}.mp4"
 
     async def test_a_part_that_starts_late_shifts_the_cut(self, tmp_path, cuts):

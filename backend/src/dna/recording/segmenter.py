@@ -85,14 +85,14 @@ async def _cut_all(
     duration = (
         media_end if recording.duration is None else min(recording.duration, media_end)
     )
-    day = as_utc(recording.t0).date()
+    started = as_utc(recording.t0)
     folder = Path(recording.folder)
 
     segments = []
     for span in compute_spans(recording.events, duration, min_span_seconds()):
         part = _part_for(span, parts)
         label = version_labels.get(span.version_id) or f"version-{span.version_id}"
-        dest = folder / clip_filename(label, day, span.clip_index)
+        dest = folder / clip_filename(label, started, span.clip_index)
         await ffmpeg.cut(Path(part.path), span.start - part.start, span.duration, dest)
         segments.append(
             RecordingSegment(
@@ -101,7 +101,7 @@ async def _cut_all(
                 clip_index=span.clip_index,
                 start=span.start,
                 end=span.end,
-                name=clip_name(label, day, span.clip_index),
+                name=clip_name(label, started, span.clip_index),
                 path=str(dest),
             )
         )

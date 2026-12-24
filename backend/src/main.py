@@ -14,16 +14,14 @@ from pathlib import Path
 from typing import Annotated, Any, Optional, cast
 
 from fastapi import (
+    BackgroundTasks,
     Depends,
     FastAPI,
     File,
     HTTPException,
-    Query,
-    Request,
-    UploadFile,
-    WebSocket,
-    WebSocketDisconnect,
 )
+from fastapi import Path as PathParam
+from fastapi import Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -112,7 +110,9 @@ from dna.models import (
 from dna.models.entity import ENTITY_MODELS, EntityBase
 from dna.models.recording_session import (
     CreateRecordingSessionRequest,
+    RecordedInReviewChangesRequest,
     RecordingSession,
+    RecordingState,
     StopRecordingSessionRequest,
 )
 from dna.models.transcription import (
@@ -128,6 +128,13 @@ from dna.prodtrack_providers.prodtrack_provider_base import (
 )
 from dna.qc.qc_runner import run_qc_checks_for_draft
 from dna.recording import av_recording_enabled
+from dna.recording.ingest import (
+    MediaRejectedError,
+    can_retry_cut,
+    cut_when_ready,
+    log_recorded_changes,
+    store_media,
+)
 from dna.recording.service import (
     RecordingConflictError,
     log_in_review_change,
@@ -523,6 +530,31 @@ async def startup_event():
     if callable(ensure_indexes):
         await ensure_indexes()
     await service.resubscribe_to_active_meetings()
+    if av_recording_enabled():
+        await _fail_interrupted_cuts(storage)
+
+
+async def _fail_interrupted_cuts(storage: StorageProviderBase) -> None:
+    """Mark recordings that were being cut when the backend last stopped.
+
+    Nothing is cutting them any more; as failed they can be cut again.
+    """
+    try:
+        count = await storage.update_recording_sessions_in_state(
+            RecordingState.SEGMENTING.value,
+            {
+                "state": RecordingState.FAILED.value,
+                "error": "Cutting was interrupted by a restart. Try again.",
+            },
+        )
+        if count:
+            logging.getLogger(__name__).warning(
+                "Marked %d recording(s) interrupted while being cut", count
+            )
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Could not check for recordings interrupted while being cut"
+        )
 
 
 @app.on_event("shutdown")
@@ -2484,8 +2516,10 @@ async def get_recording_session(
     tags=["Recording"],
     summary="Stop a recording",
     description=(
-        "Stop a recording session. It then waits for its media. Returns 409 "
-        "if it has already been stopped. Broadcasts recording.status_changed."
+        "Stop a recording session. It then waits for its media; if the media "
+        "has already arrived it is cut into clips in the background. Returns "
+        "409 if it has already been stopped. Broadcasts "
+        "recording.status_changed."
     ),
     response_model=RecordingSession,
     responses=error_responses(404, 409),
@@ -2493,6 +2527,8 @@ async def get_recording_session(
 async def stop_recording_session(
     recording_id: str,
     storage: StorageProviderDep,
+    prodtrack: ProdtrackProviderDep,
+    background: BackgroundTasks,
     _: CurrentUserDep,
     request: Optional[StopRecordingSessionRequest] = None,
 ) -> RecordingSession:
@@ -2500,13 +2536,180 @@ async def stop_recording_session(
     _require_av_recording()
     recording = await _require_recording(storage, recording_id)
     try:
-        return await stop_recording(
+        stopped = await stop_recording(
             storage, recording, request.occurred_at if request else None
         )
     except RecordingConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    background.add_task(cut_when_ready, storage, prodtrack, recording_id)
+    return stopped
+
+
+def _project_label(prodtrack: ProdtrackProviderBase, project_id: str) -> str:
+    """Project name for the recording's folder; its ID if the name is unknown."""
+    try:
+        project = prodtrack.get_entity("project", project_id, resolve_links=False)
+    except Exception:
+        return project_id
+    return getattr(project, "name", None) or project_id
+
+
+@app.put(
+    "/recordings/{recording_id}/media/{part_index}",
+    tags=["Recording"],
+    summary="Upload a recording's media",
+    description=(
+        "Upload one media file of a recording as the raw request body (not "
+        "multipart), so large files stream straight to disk. A recording "
+        "delivered whole is part 0 with `final=true`. Sending a part index "
+        "again replaces that file, so a failed upload can be retried. Once a "
+        "stopped recording has its final part it is cut into one clip per "
+        "visit to a version, in the background; watch "
+        "recording.status_changed or poll the recording for `ready`. Returns "
+        "409 once cutting has begun and 422 if the body is empty or not "
+        "media."
+    ),
+    response_model=RecordingSession,
+    responses=error_responses(404, 409, 422),
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "description": "The media file.",
+            "content": {
+                "application/octet-stream": {
+                    "schema": {"type": "string", "format": "binary"}
+                }
+            },
+        }
+    },
+)
+async def upload_recording_media(
+    recording_id: str,
+    request: Request,
+    storage: StorageProviderDep,
+    prodtrack: ProdtrackProviderDep,
+    background: BackgroundTasks,
+    _: CurrentUserDep,
+    part_index: int = PathParam(
+        ge=0, le=9999, description="Position of the file within the recording"
+    ),
+    start: float = Query(
+        default=0.0,
+        ge=0,
+        description="Seconds from the start of the recording to the file's "
+        "first frame",
+    ),
+    final: bool = Query(
+        default=True, description="Whether this is the last media of the recording"
+    ),
+    track_id: Optional[list[str]] = Query(
+        default=None,
+        description="Track the file carries; repeat for several. Omit when "
+        "the file carries every track of the recording.",
+    ),
+    filename: Optional[str] = Query(
+        default=None,
+        max_length=255,
+        description="The sender's name for the file. Only its extension is "
+        "used, to pick the stored format (default `mp4`).",
+    ),
+) -> RecordingSession:
+    """Store one media file of a recording."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    dna_session = await _require_dna_session(storage, recording.session_id)
+    project_label = dna_session.project_id
+    if not recording.folder:
+        project_label = await asyncio.to_thread(
+            _project_label, prodtrack, dna_session.project_id
+        )
+    try:
+        updated = await store_media(
+            storage,
+            recording,
+            dna_session,
+            project_label,
+            request.stream(),
+            index=part_index,
+            start=start,
+            final=final,
+            track_ids=track_id,
+            filename=filename,
+        )
+    except RecordingConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except (MediaRejectedError, ValueError) as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    background.add_task(cut_when_ready, storage, prodtrack, recording_id)
+    return updated
+
+
+@app.post(
+    "/recordings/{recording_id}/events",
+    tags=["Recording"],
+    summary="Add earlier in-review changes to a recording",
+    description=(
+        "Add in-review changes that happened earlier to a recording's log, "
+        "for a sender that could not report them live with `PUT "
+        "/sessions/{session_id}/in-review`. Only the log changes: the "
+        "session's current in-review version is not touched and nothing is "
+        "broadcast. Returns 409 once cutting has begun."
+    ),
+    response_model=RecordingSession,
+    responses=error_responses(404, 409),
+)
+async def add_recording_events(
+    recording_id: str,
+    request: RecordedInReviewChangesRequest,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> RecordingSession:
+    """Add past in-review changes to a recording's log."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    try:
+        return await log_recorded_changes(storage, recording, request.events)
+    except RecordingConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@app.post(
+    "/recordings/{recording_id}/segment",
+    tags=["Recording"],
+    summary="Retry cutting a failed recording",
+    description=(
+        "Cut a recording into clips again after a cut that failed, once "
+        "whatever caused the failure is fixed. Runs in the background; watch "
+        "recording.status_changed or poll the recording. Returns 409 unless "
+        "the recording is `failed` and has media."
+    ),
+    response_model=RecordingSession,
+    status_code=202,
+    responses=error_responses(404, 409),
+)
+async def retry_recording_segmentation(
+    recording_id: str,
+    storage: StorageProviderDep,
+    prodtrack: ProdtrackProviderDep,
+    background: BackgroundTasks,
+    _: CurrentUserDep,
+) -> RecordingSession:
+    """Retry cutting a failed recording."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    if not can_retry_cut(recording):
+        raise HTTPException(
+            status_code=409,
+            detail="Only a failed recording that has media can be cut again",
+        )
+    background.add_task(cut_when_ready, storage, prodtrack, recording_id)
+    return recording
 
 
 # -----------------------------------------------------------------------------

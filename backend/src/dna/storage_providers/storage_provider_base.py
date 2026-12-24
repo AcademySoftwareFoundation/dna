@@ -263,6 +263,15 @@ class StorageProviderBase:
         """Set fields on a recording session. Returns None if it is not found."""
         raise NotImplementedError()
 
+    async def update_recording_sessions_in_state(
+        self, state: str, update_fields: dict
+    ) -> int:
+        """Set fields on every recording session in ``state``.
+
+        Returns how many were changed.
+        """
+        raise NotImplementedError()
+
     async def append_recording_event(
         self, recording_id: str, event: dict
     ) -> Optional["RecordingSession"]:
