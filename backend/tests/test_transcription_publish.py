@@ -167,3 +167,35 @@ class TestBuildTranscriptPayload:
         payload = build_transcript_payload(segments)
 
         assert payload.meeting_date == date(2026, 4, 15)
+
+
+class TestSessionForPublish:
+    """Which of a playlist's sessions a transcript is published from."""
+
+    @staticmethod
+    def _session(session_id: str, **fields):
+        from dna.models.session import Session
+
+        return Session(_id=session_id, project_id="124", **fields)
+
+    def test_no_sessions(self):
+        from dna.transcription_publish import session_for_publish
+
+        assert session_for_publish([]) is None
+
+    def test_prefers_a_meeting_then_a_transcribed_session_then_the_first(self):
+        from dna.transcription_publish import session_for_publish
+
+        plain = self._session("a")
+        in_room = self._session("b", meeting_mode="in_room")
+        call = self._session("c", meeting_id="abc-defg-hij", platform="google_meet")
+
+        assert session_for_publish([plain, in_room, call]) is call
+        assert session_for_publish([plain, in_room]) is in_room
+        assert session_for_publish([plain]) is plain
+
+    def test_meeting_id_falls_back_to_the_session(self):
+        from dna.transcription_publish import publish_meeting_id
+
+        assert publish_meeting_id(self._session("c", meeting_id="abc")) == "abc"
+        assert publish_meeting_id(self._session("b")) == "dna-session-b"

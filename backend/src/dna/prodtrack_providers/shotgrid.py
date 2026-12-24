@@ -1453,7 +1453,7 @@ class ShotgridProvider(ProdtrackProviderBase):
         version_id: str,
         meeting_id: str,
         meeting_date: date,
-        platform: str,
+        platform: Optional[str],
         body: str,
     ) -> str:
         """Create a transcript row in the configured SG custom entity."""
@@ -1469,9 +1469,12 @@ class ShotgridProvider(ProdtrackProviderBase):
             "sg_version_in_review": {"type": "Version", "id": _to_sg_id(version_id)},
             "sg_meeting_id": meeting_id,
             "sg_meeting_date": meeting_date.isoformat(),
-            "sg_platform": platform,
             "sg_transcript_body": body,
         }
+        # sg_platform is a list field: ShotGrid rejects a value it does not
+        # know, so a review with no meeting platform leaves it unset.
+        if platform:
+            payload["sg_platform"] = platform
         result = self._sg.create(entity_type, payload)
         return str(result["id"])
 

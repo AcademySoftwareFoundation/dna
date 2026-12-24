@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from datetime import date
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Optional
 
 if TYPE_CHECKING:
     from dna.models.entity import EntityBase, Playlist, Project, User, Version
@@ -372,12 +372,13 @@ class ProdtrackProviderBase:
         version_id: str,
         meeting_id: str,
         meeting_date: date,
-        platform: str,
+        platform: Optional[str],
         body: str,
     ) -> str:
         """Create a transcript row in the production tracking system.
 
-        Returns the entity ID of the newly-created row.
+        ``platform`` is None for a review with no video-conference meeting
+        behind it. Returns the entity ID of the newly-created row.
         """
         raise NotImplementedError("Subclasses must implement this method.")
 

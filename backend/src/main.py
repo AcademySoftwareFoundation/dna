@@ -1687,7 +1687,9 @@ def _transcript_publish_enabled() -> bool:
         "Push the stored transcript for a version to the production tracking "
         "system as a single custom-entity row. Idempotent via body_hash. "
         "Requires `DNA_ENABLE_TRANSCRIPT_PUBLISH=true` on the backend (404 "
-        "otherwise) and a meeting linked to the playlist via its metadata."
+        "otherwise) and the playlist to be in a session. A session with no "
+        "video-conference meeting, such as an in-room review, is published "
+        "under the ID `dna-session-<session id>` with no platform."
     ),
     response_model=PublishTranscriptResponse,
     responses=error_responses(404, 422, 500, 501, 502),
@@ -1705,23 +1707,22 @@ async def publish_transcript(
 
     from dna.transcription_publish import (
         build_transcript_payload,
+        publish_meeting_id,
+        session_for_publish,
         transcript_entity_name,
     )
 
-    sessions = await storage.get_sessions_containing_playlist(playlist_id)
-    dna_session = next((s for s in sessions if s.meeting_id), None)
-    if dna_session is None or not dna_session.meeting_id:
+    dna_session = session_for_publish(
+        await storage.get_sessions_containing_playlist(playlist_id)
+    )
+    if dna_session is None:
         raise HTTPException(
             status_code=422,
-            detail="Playlist has no meeting associated yet",
+            detail="Playlist is not in a session yet",
         )
-    if not dna_session.platform:
-        # Empty platform would be rejected downstream as an opaque SG schema
-        # fault; surface a clean 422 instead.
-        raise HTTPException(
-            status_code=422,
-            detail="Session has no platform recorded",
-        )
+    # In-room reviews have no meeting ID or platform; the session stands in
+    # for the meeting and the platform is left unset.
+    meeting_id = publish_meeting_id(dna_session)
 
     segments = await storage.get_segments_for_version(playlist_id, request.version_id)
     if not segments:
@@ -1740,7 +1741,7 @@ async def publish_transcript(
         )
 
     existing = await storage.get_published_transcript(
-        playlist_id, request.version_id, dna_session.meeting_id
+        playlist_id, request.version_id, meeting_id
     )
     if existing and existing.body_hash == payload.body_hash:
         return PublishTranscriptResponse(
@@ -1792,9 +1793,9 @@ async def publish_transcript(
                 project_id=project_id,
                 playlist_id=playlist_id,
                 version_id=request.version_id,
-                meeting_id=dna_session.meeting_id,
+                meeting_id=meeting_id,
                 meeting_date=payload.meeting_date,
-                platform=dna_session.platform,
+                platform=dna_session.platform or None,
                 body=payload.body,
             )
             outcome = "created"
@@ -1811,7 +1812,7 @@ async def publish_transcript(
             PublishedTranscriptUpdate(
                 playlist_id=playlist_id,
                 version_id=request.version_id,
-                meeting_id=dna_session.meeting_id,
+                meeting_id=meeting_id,
                 entity_type=entity_type,
                 entity_id=entity_id,
                 name=name,

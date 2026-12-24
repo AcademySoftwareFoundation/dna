@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from hashlib import sha256
 
+from dna.models.session import Session
 from dna.models.stored_segment import StoredSegment
 
 
@@ -64,6 +65,33 @@ def build_transcript_payload(segments: list[StoredSegment]) -> TranscriptPayload
         body_hash=body_hash,
         segments_count=len(ordered),
     )
+
+
+def session_for_publish(sessions: list[Session]) -> Session | None:
+    """Which of a playlist's sessions a transcript is published from.
+
+    The one with a video-conference meeting when there is one, then one that
+    has been transcribed some other way (an in-room meeting has no meeting
+    ID), then whichever comes first.
+    """
+    for wanted in (
+        lambda s: s.meeting_id,
+        lambda s: s.meeting_mode is not None,
+        lambda s: True,
+    ):
+        match = next((s for s in sessions if wanted(s)), None)
+        if match is not None:
+            return match
+    return None
+
+
+def publish_meeting_id(session: Session) -> str:
+    """Meeting ID a session's transcripts are filed under.
+
+    A session with no video-conference meeting (an in-room review) has no
+    meeting ID, so the DNA session stands in for it.
+    """
+    return session.meeting_id or f"dna-session-{session.id}"
 
 
 def transcript_entity_name(version_id: str, meeting_date: date) -> str:

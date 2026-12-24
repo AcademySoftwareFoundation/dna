@@ -5452,7 +5452,7 @@
     },
     "/playlists/{playlist_id}/publish-transcript": {
       "post": {
-        "description": "Push the stored transcript for a version to the production tracking system as a single custom-entity row. Idempotent via body_hash. Requires `DNA_ENABLE_TRANSCRIPT_PUBLISH=true` on the backend (404 otherwise) and a meeting linked to the playlist via its metadata.",
+        "description": "Push the stored transcript for a version to the production tracking system as a single custom-entity row. Idempotent via body_hash. Requires `DNA_ENABLE_TRANSCRIPT_PUBLISH=true` on the backend (404 otherwise) and the playlist to be in a session. A session with no video-conference meeting, such as an in-room review, is published under the ID `dna-session-<session id>` with no platform.",
         "operationId": "publish_transcript_playlists__playlist_id__publish_transcript_post",
         "parameters": [
           {
