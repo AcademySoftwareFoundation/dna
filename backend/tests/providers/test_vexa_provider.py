@@ -14,7 +14,40 @@ from dna.models.transcription import (
     Platform,
     Transcript,
 )
+from dna.transcription_providers.transcription_provider_base import (
+    ProviderWebSocket,
+)
 from dna.transcription_providers.vexa import VexaTranscriptionProvider
+
+
+def open_socket(ws) -> ProviderWebSocket:
+    """A ProviderWebSocket that is already connected to ``ws``."""
+    socket = ProviderWebSocket("ws://vexa/ws")
+    socket._ws = ws
+    socket.connections = 1
+    return socket
+
+
+class FakeVexaSocket:
+    """One Vexa connection: yields ``messages``, then ends."""
+
+    def __init__(self, messages=()):
+        self.messages = list(messages)
+        self.sent: list[dict] = []
+
+    async def send(self, data):
+        self.sent.append(json.loads(data))
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if not self.messages:
+            raise StopAsyncIteration
+        return self.messages.pop(0)
+
+    async def close(self):
+        pass
 
 
 @pytest.fixture
@@ -49,7 +82,7 @@ class TestVexaProviderInit:
     def test_init_internal_state(self, vexa_provider):
         """Test that internal state is initialized correctly."""
         assert vexa_provider._client is None
-        assert vexa_provider._ws_connection is None
+        assert vexa_provider._ws is None
         assert vexa_provider._ws_task is None
         assert vexa_provider._subscribed_meetings == {}
         assert vexa_provider._meeting_id_to_key == {}
@@ -786,7 +819,7 @@ class TestSubscribeToMeeting:
     async def test_subscribe_to_meeting(self, vexa_provider):
         """Test subscribing to a meeting."""
         mock_ws = mock.AsyncMock()
-        vexa_provider._ws_connection = mock_ws
+        vexa_provider._ws = open_socket(mock_ws)
 
         async def dummy_callback(event_type, data):
             pass
@@ -813,10 +846,8 @@ class TestUnsubscribeFromMeeting:
     @pytest.mark.asyncio
     async def test_unsubscribe_from_meeting(self, vexa_provider):
         """Test unsubscribing from a meeting."""
-        mock_ws = mock.MagicMock()
-        mock_ws.closed = False
-        mock_ws.send = mock.AsyncMock()
-        vexa_provider._ws_connection = mock_ws
+        mock_ws = mock.AsyncMock()
+        vexa_provider._ws = open_socket(mock_ws)
 
         async def dummy_callback(event_type, data):
             pass
@@ -833,10 +864,10 @@ class TestUnsubscribeFromMeeting:
     @pytest.mark.asyncio
     async def test_unsubscribe_from_meeting_closed_connection(self, vexa_provider):
         """Test unsubscribing when connection is closed."""
-        mock_ws = mock.MagicMock()
-        mock_ws.closed = True
-        mock_ws.send = mock.AsyncMock()
-        vexa_provider._ws_connection = mock_ws
+        mock_ws = mock.AsyncMock()
+        vexa_provider._ws = open_socket(mock_ws)
+        await vexa_provider._ws.close()
+        mock_ws.reset_mock()
 
         vexa_provider._subscribed_meetings["google_meet:abc-123"] = lambda: None
 
@@ -871,7 +902,7 @@ class TestClose:
         await asyncio.sleep(0)
 
         vexa_provider._ws_task = mock_ws_task
-        vexa_provider._ws_connection = mock_ws
+        vexa_provider._ws = open_socket(mock_ws)
         vexa_provider._client = mock_client
 
         await vexa_provider.close()
@@ -880,7 +911,7 @@ class TestClose:
         mock_client.aclose.assert_called_once()
 
         assert vexa_provider._ws_task is None
-        assert vexa_provider._ws_connection is None
+        assert vexa_provider._ws is None
         assert vexa_provider._client is None
 
     @pytest.mark.asyncio
@@ -889,62 +920,42 @@ class TestClose:
         await vexa_provider.close()
 
 
-class TestWsListener:
-    """Tests for _ws_listener method."""
+class TestWsSession:
+    """Tests for the WebSocket session and reconnection."""
 
     @pytest.mark.asyncio
-    async def test_ws_listener_handles_connection_closed(self, vexa_provider):
-        """Test that listener handles connection closed."""
-        from websockets.exceptions import ConnectionClosed
+    async def test_session_dispatches_messages_and_skips_bad_json(self, vexa_provider):
+        ws = FakeVexaSocket(["not valid json", json.dumps({"type": "pong"})])
+        with mock.patch.object(
+            vexa_provider, "_handle_ws_message", new_callable=mock.AsyncMock
+        ) as handle:
+            await vexa_provider._ws_session(open_socket(ws))
 
-        mock_ws = mock.MagicMock()
-
-        async def raise_connection_closed():
-            raise ConnectionClosed(None, None)
-            yield
-
-        mock_ws.__aiter__ = lambda self: raise_connection_closed()
-        vexa_provider._ws_connection = mock_ws
-
-        await vexa_provider._ws_listener()
+        handle.assert_awaited_once_with({"type": "pong"})
+        assert ws.sent == []
 
     @pytest.mark.asyncio
-    async def test_ws_listener_handles_no_connection(self, vexa_provider):
-        """Test that listener returns early with no connection."""
-        vexa_provider._ws_connection = None
-        await vexa_provider._ws_listener()
+    async def test_dropped_connection_reconnects_and_resubscribes(self, vexa_provider):
+        first, second = FakeVexaSocket(), FakeVexaSocket()
+        sockets = [first, second]
 
-    @pytest.mark.asyncio
-    async def test_ws_listener_handles_json_decode_error(self, vexa_provider):
-        """Test that listener handles JSON decode errors."""
-        messages = ["not valid json"]
-        idx = 0
+        async def connect(url, **kwargs):
+            if not sockets:
+                raise OSError("connection refused")
+            return sockets.pop(0)
 
-        class MockWS:
-            def __aiter__(self):
-                return self
+        async def dummy_callback(event_type, data):
+            pass
 
-            async def __anext__(self):
-                nonlocal idx
-                if idx >= len(messages):
-                    raise StopAsyncIteration
-                msg = messages[idx]
-                idx += 1
-                return msg
+        vexa_provider._subscribed_meetings["google_meet:abc-123"] = dummy_callback
+        socket = ProviderWebSocket("ws://vexa/ws", connect=connect, delays=(0.0,))
+        await socket.run(vexa_provider._ws_session, vexa_provider._ws_dropped)
 
-        vexa_provider._ws_connection = MockWS()
-        await vexa_provider._ws_listener()
-
-    @pytest.mark.asyncio
-    async def test_ws_listener_handles_general_exception(self, vexa_provider):
-        """Test that listener handles general exceptions."""
-
-        class MockWS:
-            def __aiter__(self):
-                return self
-
-            async def __anext__(self):
-                raise Exception("Unexpected error")
-
-        vexa_provider._ws_connection = MockWS()
-        await vexa_provider._ws_listener()
+        assert first.sent == []
+        assert second.sent == [
+            {
+                "action": "subscribe",
+                "meetings": [{"platform": "google_meet", "native_id": "abc-123"}],
+            }
+        ]
+        assert not socket.is_open

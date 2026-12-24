@@ -13,21 +13,32 @@ import {
 // imports it in docs demos (see plugins/dna-app-embed.ts). Only the hooks the
 // menu uses, with the same return shapes, driven by timers instead of the
 // backend: Start joins a pretend meeting bot, which goes live a moment later;
-// pause/resume flips the session's paused flag; Stop ends the session.
+// pause/resume flips the session's paused flag; Stop ends the session. In
+// in-room mode the menu shows its microphone panel instead, backed by a
+// pretend recorder.
 
 /** The pretend DNA session the demo's menu belongs to. */
 export const DEMO_SESSION_ID = 'demo-session';
+/** The in-room demo's session: its own, so two demos on a page pause separately. */
+export const DEMO_IN_ROOM_SESSION_ID = 'demo-session-in-room';
+
+export type DemoMeetingMode = 'video_conference' | 'in_room';
+export type DemoInRoomStatus = 'idle' | 'starting' | 'recording';
+/** The microphone picker's "System default" (DEFAULT_AUDIO_INPUT in the app). */
+export const DEMO_DEFAULT_MIC = 'default';
+/** Starting... before the pretend recorder is live. */
+const IN_ROOM_START_MS = 1200;
 
 /**
  * The menu pauses through the API handler, not a hook, so the fake handler
  * (./api.ts) needs a way into the mounted provider's state: this holds its
- * setter while a demo is on the page.
+ * setter, by session, while a demo is on the page.
  */
-const pauseSetter: {current: ((paused: boolean) => void) | null} = {current: null};
+const pauseSetters = new Map<string, (paused: boolean) => void>();
 
-/** Pause or resume the demo on the page; a no-op when none is mounted. */
-export function setDemoTranscriptionPaused(paused: boolean): void {
-  pauseSetter.current?.(paused);
+/** Pause or resume the demo with that session; a no-op when none is mounted. */
+export function setDemoTranscriptionPaused(paused: boolean, sessionId: string): void {
+  pauseSetters.get(sessionId)?.(paused);
 }
 
 /** The bot statuses the menu shows (BotStatusEnum in @dna/core). */
@@ -50,12 +61,31 @@ interface TranscriptionDemoState {
   stopBot: () => Promise<void>;
   clearSession: () => void;
   setPaused: (paused: boolean) => void;
+  mode: DemoMeetingMode;
+  inRoomStatus: DemoInRoomStatus;
+  inRoomStartedAt: number | null;
+  startInRoom: () => void;
+  stopInRoom: () => void;
+  /** The microphone picked in the in-room menu. */
+  micId: string;
+  setMicId: (id: string) => void;
 }
 
 const TranscriptionDemoContext = createContext<TranscriptionDemoState | null>(null);
 
 /** Holds the pretend session; the demo remounts it to start over. */
-export function TranscriptionDemoProvider({children}: {children: ReactNode}) {
+export function TranscriptionDemoProvider({
+  children,
+  mode = 'video_conference',
+  sessionId = DEMO_SESSION_ID,
+}: {
+  children: ReactNode;
+  mode?: DemoMeetingMode;
+  sessionId?: string;
+}) {
+  const [inRoomStatus, setInRoomStatus] = useState<DemoInRoomStatus>('idle');
+  const [inRoomStartedAt, setInRoomStartedAt] = useState<number | null>(null);
+  const [micId, setMicId] = useState(DEMO_DEFAULT_MIC);
   const [status, setStatus] = useState<DemoBotStatus | null>(null);
   const [paused, setPaused] = useState(false);
   const [isDispatching, setIsDispatching] = useState(false);
@@ -66,10 +96,24 @@ export function TranscriptionDemoProvider({children}: {children: ReactNode}) {
   };
 
   useEffect(() => {
-    pauseSetter.current = setPaused;
+    pauseSetters.set(sessionId, setPaused);
     return () => {
-      if (pauseSetter.current === setPaused) pauseSetter.current = null;
+      if (pauseSetters.get(sessionId) === setPaused) pauseSetters.delete(sessionId);
     };
+  }, [sessionId]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  const startInRoom = useCallback(() => {
+    setPaused(false);
+    setInRoomStatus('starting');
+    later(IN_ROOM_START_MS, () => {
+      setInRoomStartedAt(Date.now());
+      setInRoomStatus((s) => (s === 'starting' ? 'recording' : s));
+    });
+  }, []);
+  const stopInRoom = useCallback(() => {
+    setInRoomStatus('idle');
+    setInRoomStartedAt(null);
   }, []);
 
   const dispatchBot = useCallback(
@@ -103,8 +147,38 @@ export function TranscriptionDemoProvider({children}: {children: ReactNode}) {
   const clearSession = useCallback(() => setStatus(null), []);
 
   const value = useMemo(
-    () => ({status, paused, isDispatching, isStopping, dispatchBot, stopBot, clearSession, setPaused}),
-    [status, paused, isDispatching, isStopping, dispatchBot, stopBot, clearSession],
+    () => ({
+      status,
+      paused,
+      isDispatching,
+      isStopping,
+      dispatchBot,
+      stopBot,
+      clearSession,
+      setPaused,
+      mode,
+      inRoomStatus,
+      inRoomStartedAt,
+      startInRoom,
+      stopInRoom,
+      micId,
+      setMicId,
+    }),
+    [
+      status,
+      paused,
+      isDispatching,
+      isStopping,
+      dispatchBot,
+      stopBot,
+      clearSession,
+      mode,
+      inRoomStatus,
+      inRoomStartedAt,
+      startInRoom,
+      stopInRoom,
+      micId,
+    ],
   );
   return (
     <TranscriptionDemoContext.Provider value={value}>{children}</TranscriptionDemoContext.Provider>
@@ -164,5 +238,29 @@ export function useTranscriptionExtension(_playlistId: string | null) {
     isActivating: false,
     error: null,
     activate: async () => false,
+  };
+}
+
+/** The demo's mode: a meeting bot, or the in-room microphone flow. */
+export function useMeetingMode() {
+  const {mode} = useTranscriptionDemo();
+  return {mode, inRoomAvailable: mode === 'in_room'};
+}
+
+/** A pretend recorder: Start goes live a moment later, Stop ends it. */
+export function useInRoomTranscription(sessionId: string | null) {
+  const {inRoomStatus, inRoomStartedAt, startInRoom, stopInRoom} = useTranscriptionDemo();
+  return {
+    status: inRoomStatus,
+    sessionId: inRoomStatus === 'idle' ? null : sessionId,
+    error: null,
+    startedAt: inRoomStartedAt,
+    silent: false,
+    reconnecting: false,
+    connectionLost: false,
+    isActive: inRoomStatus !== 'idle',
+    start: (_deviceId: string | null, _language: string) => startInRoom(),
+    stop: stopInRoom,
+    clearError: () => undefined,
   };
 }

@@ -670,3 +670,38 @@ class TestShotgridProviderNoteTranscriptLink:
             mock.call("Note", 505, {"content": "Body"}),
             mock.call("Note", 505, self.LINK),
         ]
+
+
+class TestShotgridProviderTranscriptWithoutPlatform:
+    """An in-room review has no platform; sg_platform must not be sent."""
+
+    def test_platform_is_left_off_the_row(self):
+        from datetime import date as date_
+
+        with mock.patch("dna.prodtrack_providers.shotgrid.Shotgun") as mock_shotgun:
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "SHOTGRID_URL": "https://test.shotgunstudio.com",
+                    "SHOTGRID_SCRIPT_NAME": "test_script",
+                    "SHOTGRID_API_KEY": "test_key",
+                },
+            ):
+                provider = ShotgridProvider(connect=True)
+            sg = mock_shotgun.return_value
+            provider.sg = sg
+            sg.create.return_value = {"id": 312}
+
+            provider.publish_transcript(
+                project_id="124",
+                playlist_id="45",
+                version_id="6990",
+                meeting_id="dna-session-abc",
+                meeting_date=date_(2026, 10, 14),
+                platform=None,
+                body="Sam: looks good",
+            )
+
+        payload = sg.create.call_args.args[1]
+        assert "sg_platform" not in payload
+        assert payload["sg_meeting_id"] == "dna-session-abc"

@@ -12,8 +12,6 @@ from typing import Any, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
-import websockets
-from websockets.exceptions import ConnectionClosed
 
 from dna.models.transcription import (
     BotSession,
@@ -25,6 +23,7 @@ from dna.models.transcription import (
 )
 from dna.transcription_providers.transcription_provider_base import (
     EventCallback,
+    ProviderWebSocket,
     TranscriptionProviderBase,
 )
 
@@ -74,7 +73,7 @@ class VexaTranscriptionProvider(TranscriptionProviderBase):
         self.base_url = os.getenv("VEXA_API_URL", "https://api.cloud.vexa.ai")
         self.api_key = os.getenv("VEXA_API_KEY", "")
         self._client: Optional[httpx.AsyncClient] = None
-        self._ws_connection: Optional[websockets.WebSocketClientProtocol] = None
+        self._ws: Optional[ProviderWebSocket] = None
         self._ws_task: Optional[asyncio.Task[None]] = None
         self._subscribed_meetings: dict[str, EventCallback] = {}
         self._meeting_id_to_key: dict[int, str] = {}
@@ -278,31 +277,49 @@ class VexaTranscriptionProvider(TranscriptionProviderBase):
         logger.info("Registered meeting ID mapping: %s -> %s", internal_id, meeting_key)
 
     async def _ensure_ws_connection(self) -> None:
-        """Ensure WebSocket connection is established."""
+        """Ensure the WebSocket is connected and being listened to."""
         async with self._ws_lock:
-            if self._ws_connection is None or self._ws_connection.closed:
-                ws_url_with_key = f"{self.ws_url}?api_key={self.api_key}"
+            if self._ws_task is None or self._ws_task.done():
                 logger.info("Connecting to Vexa WebSocket at %s", self.ws_url)
-                self._ws_connection = await websockets.connect(ws_url_with_key)
-                self._ws_task = asyncio.create_task(self._ws_listener())
+                self._ws = ProviderWebSocket(f"{self.ws_url}?api_key={self.api_key}")
+                await self._ws.open()
+                # Only has anything to send after an earlier socket gave up.
+                await self._resubscribe(self._ws)
+                self._ws_task = asyncio.create_task(
+                    self._ws.run(self._ws_session, self._ws_dropped)
+                )
                 logger.info("Connected to Vexa WebSocket")
 
-    async def _ws_listener(self) -> None:
-        """Listen for WebSocket messages and dispatch to callbacks."""
-        if self._ws_connection is None:
-            return
+    async def _ws_session(self, ws: ProviderWebSocket) -> None:
+        """One connection: dispatch its messages until it ends."""
+        if ws.connections > 1:
+            await self._resubscribe(ws)
+        async for data in ws.messages():
+            await self._handle_ws_message(data)
 
-        try:
-            async for message in self._ws_connection:
-                try:
-                    data = json.loads(message)
-                    await self._handle_ws_message(data)
-                except json.JSONDecodeError as e:
-                    logger.error("Failed to decode WebSocket message: %s", e)
-        except ConnectionClosed as e:
-            logger.warning("WebSocket connection closed: %s", e)
-        except Exception as e:
-            logger.exception("WebSocket listener error: %s", e)
+    async def _resubscribe(self, ws: ProviderWebSocket) -> None:
+        """Subscribe a new connection to the meetings the last one had."""
+        for meeting_key in list(self._subscribed_meetings):
+            self._pending_subscriptions.append(meeting_key)
+            await ws.send(self._subscription_message("subscribe", meeting_key))
+
+    async def _ws_dropped(self, reason: str, retrying: bool) -> bool:
+        logger.warning(
+            "Vexa WebSocket dropped (%s); %s",
+            reason,
+            "reconnecting" if retrying else "giving up",
+        )
+        return True
+
+    @staticmethod
+    def _subscription_message(action: str, meeting_key: str) -> str:
+        platform, native_id = meeting_key.split(":", 1)
+        return json.dumps(
+            {
+                "action": action,
+                "meetings": [{"platform": platform, "native_id": native_id}],
+            }
+        )
 
     async def _handle_ws_message(self, data: dict[str, Any]) -> None:
         """Handle incoming WebSocket message."""
@@ -422,14 +439,9 @@ class VexaTranscriptionProvider(TranscriptionProviderBase):
         self._subscribed_meetings[meeting_key] = on_event
         self._pending_subscriptions.append(meeting_key)
 
-        if self._ws_connection:
-            subscribe_msg = json.dumps(
-                {
-                    "action": "subscribe",
-                    "meetings": [{"platform": platform, "native_id": meeting_id}],
-                }
-            )
-            await self._ws_connection.send(subscribe_msg)
+        # While the socket is reconnecting, the new connection subscribes.
+        if self._ws is not None and self._ws.is_open:
+            await self._ws.send(self._subscription_message("subscribe", meeting_key))
             logger.info("Subscribed to meeting: %s", meeting_key)
 
     async def unsubscribe_from_meeting(
@@ -441,14 +453,8 @@ class VexaTranscriptionProvider(TranscriptionProviderBase):
         meeting_key = f"{platform}:{meeting_id}"
         self._subscribed_meetings.pop(meeting_key, None)
 
-        if self._ws_connection and not self._ws_connection.closed:
-            unsubscribe_msg = json.dumps(
-                {
-                    "action": "unsubscribe",
-                    "meetings": [{"platform": platform, "native_id": meeting_id}],
-                }
-            )
-            await self._ws_connection.send(unsubscribe_msg)
+        if self._ws is not None and self._ws.is_open:
+            await self._ws.send(self._subscription_message("unsubscribe", meeting_key))
             logger.info("Unsubscribed from meeting: %s", meeting_key)
 
     async def close(self):
@@ -461,9 +467,9 @@ class VexaTranscriptionProvider(TranscriptionProviderBase):
                 pass
             self._ws_task = None
 
-        if self._ws_connection:
-            await self._ws_connection.close()
-            self._ws_connection = None
+        if self._ws:
+            await self._ws.close()
+            self._ws = None
 
         if self._client:
             await self._client.aclose()

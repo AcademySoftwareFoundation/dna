@@ -10,9 +10,13 @@ from dna.models.transcription import (
     AUTO_DETECT_LANGUAGE,
     DEFAULT_TRANSCRIPTION_LANGUAGE,
     DEFAULT_TRANSCRIPTION_LANGUAGES,
+    MeetingMode,
     Platform,
 )
 from dna.transcription_providers.transcription_provider_base import (
+    SERVER_CLOSED,
+    SERVER_UNREACHABLE,
+    ProviderWebSocket,
     TranscriptionProviderBase,
     get_transcription_provider,
 )
@@ -174,3 +178,134 @@ class TestGetTranscriptionProvider:
         with mock.patch.dict("os.environ", {"TRANSCRIPTION_PROVIDER": "unknown"}):
             with pytest.raises(ValueError, match="Unknown transcription provider"):
                 get_transcription_provider()
+
+
+class TestInRoomProvider:
+    """In-room meetings have their own provider, chosen separately."""
+
+    def test_in_room_mode_returns_whisperlivekit_by_default(self):
+        from dna.transcription_providers.whisperlivekit import (
+            WhisperLiveKitTranscriptionProvider,
+        )
+
+        with mock.patch.dict("os.environ", {"TRANSCRIPTION_PROVIDER": "vexa"}):
+            provider = get_transcription_provider(MeetingMode.IN_ROOM)
+        assert isinstance(provider, WhisperLiveKitTranscriptionProvider)
+
+    def test_raises_error_for_unknown_in_room_provider(self):
+        with mock.patch.dict("os.environ", {"IN_ROOM_TRANSCRIPTION_PROVIDER": "nope"}):
+            with pytest.raises(
+                ValueError, match="Unknown in-room transcription provider"
+            ):
+                get_transcription_provider(MeetingMode.IN_ROOM)
+
+    @pytest.mark.asyncio
+    async def test_a_provider_without_audio_streams_says_so(self):
+        async def noop(*args):
+            return None
+
+        with pytest.raises(NotImplementedError):
+            await TranscriptionProviderBase().open_audio_stream("s1", noop, noop)
+
+    @pytest.mark.asyncio
+    async def test_audio_stream_base_is_abstract(self):
+        from dna.transcription_providers.transcription_provider_base import (
+            AudioStream,
+        )
+
+        stream = AudioStream()
+        with pytest.raises(NotImplementedError):
+            await stream.start()
+        with pytest.raises(NotImplementedError):
+            stream.feed(b"")
+        with pytest.raises(NotImplementedError):
+            await stream.stop()
+
+
+class TestProviderWebSocket:
+    """Tests for the WebSocket helper the providers share."""
+
+    class Socket:
+        def __init__(self, messages=()):
+            self.messages = list(messages)
+            self.closed = False
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if not self.messages:
+                raise StopAsyncIteration
+            return self.messages.pop(0)
+
+        async def close(self):
+            self.closed = True
+
+    @pytest.mark.asyncio
+    async def test_messages_yields_only_json_objects(self):
+        ws = self.Socket(['{"a": 1}', "nope", "[1]", b"\xff", '{"b": 2}'])
+        calls = []
+
+        async def connect(url, **kwargs):
+            calls.append({"url": url, **kwargs})
+            return ws
+
+        socket = ProviderWebSocket("ws://x", {"Authorization": "t"}, connect)
+        await socket.open()
+
+        assert [m async for m in socket.messages()] == [{"a": 1}, {"b": 2}]
+        assert calls == [
+            {"url": "ws://x", "max_size": None, "extra_headers": {"Authorization": "t"}}
+        ]
+        await socket.close()
+        assert ws.closed and not socket.is_open
+
+    @pytest.mark.asyncio
+    async def test_run_reconnects_then_gives_up(self):
+        sockets = [self.Socket(), self.Socket()]
+        drops = []
+
+        async def connect(url, **kwargs):
+            if not sockets:
+                raise OSError("refused")
+            return sockets.pop(0)
+
+        async def session(socket):
+            async for _ in socket.messages():
+                pass
+
+        async def on_drop(reason, retrying):
+            drops.append((reason, retrying))
+            return True
+
+        socket = ProviderWebSocket("ws://x", connect=connect, delays=(0.0, 0.0))
+        await socket.run(session, on_drop)
+
+        assert drops == [
+            (SERVER_CLOSED, True),
+            (SERVER_CLOSED, True),
+            (SERVER_UNREACHABLE, False),
+        ]
+        assert socket.connections == 2
+
+    @pytest.mark.asyncio
+    async def test_run_stops_when_on_drop_says_so_and_raises_fatal(self):
+        async def connect(url, **kwargs):
+            return self.Socket()
+
+        async def on_drop(reason, retrying):
+            return False
+
+        async def quiet(socket):
+            return None
+
+        async def refused(socket):
+            raise ValueError("no")
+
+        socket = ProviderWebSocket("ws://x", connect=connect, delays=(0.0,))
+        await socket.run(quiet, on_drop)
+        assert socket.connections == 1
+
+        with pytest.raises(ValueError):
+            await socket.run(refused, on_drop, fatal=(ValueError,))
+        assert not socket.is_open

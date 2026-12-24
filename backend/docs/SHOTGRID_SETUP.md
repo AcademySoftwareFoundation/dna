@@ -40,14 +40,18 @@ exactly**; display names are up to you.
 | `project` | Entity (built in) | Project | The version's project |
 | `sg_playlist` | Entity | Playlist | Playlist the review ran on |
 | `sg_version_in_review` | Entity | Version | Version the transcript belongs to |
-| `sg_meeting_id` | Text | | Meeting ID from the call |
+| `sg_meeting_id` | Text | | Meeting ID from the call, or `dna-session-<session id>` for an in-room review |
 | `sg_meeting_date` | Date | | Date of the first transcript segment (UTC) |
-| `sg_platform` | List | | `google_meet`, `teams` or `zoom` |
+| `sg_platform` | List | | `google_meet`, `teams` or `zoom`; left empty for an in-room review |
 | `sg_transcript_body` | Text | | Full transcript, one `Speaker: text` line per turn |
 
 - **`sg_platform` list values:** add `google_meet`, `teams` and `zoom` exactly
   as written. ShotGrid rejects a value that isn't in the list, and the publish
   fails.
+- **In-room reviews** have no call behind them, so there is no meeting ID or
+  platform to write. DNA files the transcript under the DNA session
+  (`dna-session-<session id>`) and leaves `sg_platform` empty. A version
+  reviewed in the same session on different days shares one row.
 - **Optional `sg_summary` (Text):** DNA never writes it, so staff can add a
   summary by hand without a republish overwriting it.
 - **Republishing** a changed transcript updates `sg_transcript_body` and

@@ -1,0 +1,100 @@
+---
+sidebar_position: 3
+title: WhisperLiveKit GPU Server
+---
+
+In-room transcription needs a WhisperLiveKit server with an NVIDIA GPU. This guide sets one up on a Linux machine with an NVIDIA GPU and points DNA at it.
+
+Tested with a Linode RTX 4000 Ada instance on AlmaLinux 10, the `small` Whisper model and WhisperLiveKit 0.2.28. That setup transcribes under a second behind live speech and uses about 2.2 GB of GPU memory.
+
+## 1. Install the NVIDIA driver and Docker
+
+The commands in this step are for AlmaLinux 10. On another distribution, install the NVIDIA driver, Docker and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) the way that distribution documents, then carry on from step 2, which is the same everywhere.
+
+SSH in as root and run:
+
+```bash
+dnf -y update
+dnf -y install almalinux-release-nvidia-driver
+dnf -y install nvidia-open-kmod nvidia-driver nvidia-driver-cuda
+reboot
+```
+
+After the reboot, `nvidia-smi` should list the card. Then install Docker and the NVIDIA container toolkit:
+
+```bash
+dnf -y install dnf-plugins-core git
+dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+dnf -y install docker-ce docker-ce-cli containerd.io
+systemctl enable --now docker
+
+curl -s -L https://nvidia.github.io/libnvidia-container/stable/rpm/nvidia-container-toolkit.repo \
+  -o /etc/yum.repos.d/nvidia-container-toolkit.repo
+dnf -y install nvidia-container-toolkit
+nvidia-ctk runtime configure --runtime=docker
+systemctl restart docker
+```
+
+## 2. Build and start WhisperLiveKit
+
+DNA ships a Dockerfile for the server. Build it with the CUDA build of PyTorch (the default build is CPU-only):
+
+```bash
+git clone https://github.com/AcademySoftwareFoundation/dna.git
+cd dna/backend/docker/whisperlivekit
+docker build --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu128 -t dna-whisperlivekit:gpu .
+```
+
+Start it, published on the machine's loopback address only:
+
+```bash
+docker run -d --name whisperlivekit --restart unless-stopped --gpus all \
+  -p 127.0.0.1:8000:8000 -v wlk-cache:/root/.cache \
+  dna-whisperlivekit:gpu \
+  --pcm-input --model small --diarization \
+  --pause-segmentation-seconds 1.5 --session-idle-timeout 120
+```
+
+The first start downloads the models, which takes a few minutes. Follow it with `docker logs -f whisperlivekit`; `nvidia-smi` shows the process on the GPU once a recording is running.
+
+The flags matter:
+
+| Flag | Why |
+| --- | --- |
+| `--pcm-input` | DNA sends raw 16 kHz PCM. Without it DNA refuses to start a recording. |
+| `--diarization` | Labels speakers. Without it every line is one speaker. |
+| `--session-idle-timeout 120` | DNA holds a recording for 90 seconds while a browser reconnects. |
+| `--model`, `--pause-segmentation-seconds` | Accuracy and how soon a line is finished. Tune these to taste. |
+
+To change a flag, remove the container (`docker rm -f whisperlivekit`) and run it again. The model cache is kept in the `wlk-cache` volume.
+
+## 3. Connect DNA
+
+WhisperLiveKit has no encryption of its own, so reach it over an SSH tunnel rather than a public port. On the machine that runs the DNA backend:
+
+```bash
+ssh -N -L 8001:localhost:8000 root@<server-ip>
+```
+
+Then, in `backend/docker-compose.local.yml` on the `api` service:
+
+```yaml
+- DNA_ENABLE_IN_ROOM_TRANSCRIPTION=true
+- WHISPERLIVEKIT_URL=ws://host.docker.internal:8001/asr
+```
+
+`host.docker.internal` is how the backend container reaches the tunnel on its host. Restart the backend with `./bootstrap.sh --start`, or set the same URL from the bootstrap settings menu under **In-room transcription**.
+
+For a permanent deployment, put the backend and the GPU machine on the same private network (a VLAN or VPC) and use that address in `WHISPERLIVEKIT_URL` instead of a tunnel. If the server has to be reachable more widely, put it behind a TLS proxy and start it with `--api-token`, setting `WHISPERLIVEKIT_API_TOKEN` in DNA to match.
+
+## 4. Check it
+
+1. In DNA, open Settings → Transcription and set **Meeting mode** to **In-Room**.
+2. Open the Transcription menu, pick a microphone and click **Start Transcription**.
+3. Speak. Lines should appear within a second or two, labelled `Speaker 1`, `Speaker 2`, and so on.
+
+If Start reports that the transcription server cannot be reached, check that the tunnel is still open and the container is running. If the transcript falls steadily behind, the container is not using the GPU: confirm `--gpus all` was passed and the image was built with the `cu128` index.
+
+## Tuning
+
+Model size, the diarization backend and model, and every other accuracy trade-off are WhisperLiveKit options (`docker run --rm dna-whisperlivekit:gpu --help`). DNA passes on what the server returns, so changes are made here and need no change to DNA.

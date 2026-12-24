@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import styled, { css } from 'styled-components';
 import type { StoredSegment } from '@dna/core';
-import { Pencil, Check, Undo2, Users } from 'lucide-react';
+import { DropdownMenu } from '@radix-ui/themes';
+import { Pencil, Check, ChevronDown, Undo2, Users } from 'lucide-react';
 
 /**
  * Shared transcript-editing pieces, used wherever a transcript is shown
@@ -133,6 +134,34 @@ const ActionButton = styled.button`
   }
 `;
 
+const SpeakerField = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+`;
+
+const SpeakerMenuButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 22px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  border: 1px solid ${({ theme }) => theme.colors.border.default};
+  background: transparent;
+  color: ${({ theme }) => theme.colors.text.muted};
+
+  &:hover {
+    border-color: ${({ theme }) => theme.colors.accent.main};
+    color: ${({ theme }) => theme.colors.accent.main};
+  }
+`;
+
 function isEdited(segment: StoredSegment): boolean {
   return segment.edited_at != null;
 }
@@ -155,6 +184,12 @@ interface EditableSegmentProps {
    * session and for segments still to come. `name === original` undoes it.
    */
   onRenameAll: (original: string, name: string) => void;
+  /**
+   * Speakers already in this transcript, offered as one-click choices beside
+   * the speaker field. Picking one and then "Apply to all" merges two
+   * speakers the transcriber kept apart.
+   */
+  speakerOptions?: string[];
 }
 
 /**
@@ -168,6 +203,7 @@ export function EditableSegment({
   onEdit,
   onRevert,
   onRenameAll,
+  speakerOptions = [],
 }: EditableSegmentProps) {
   const savedSpeaker = segment.speaker ?? '';
   const [text, setText] = useState(segment.text);
@@ -202,6 +238,7 @@ export function EditableSegment({
     segment.speaker !== original &&
     !ruleNamed;
   const canRevertAll = ruleNamed && !!original;
+  const otherSpeakers = speakerOptions.filter((name) => name !== savedSpeaker);
 
   const commitText = () => {
     const next = text.trim();
@@ -224,23 +261,48 @@ export function EditableSegment({
   return (
     <Item $flush={flush}>
       <Header>
-        <SpeakerInput
-          ref={speakerRef}
-          aria-label="Speaker"
-          data-transcript-edit-field
-          placeholder="Speaker"
-          value={speaker}
-          onChange={(e) => setSpeaker(e.target.value)}
-          onBlur={commitSpeaker}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.currentTarget.blur();
-            } else if (e.key === 'Escape') {
-              e.stopPropagation();
-              setSpeaker(savedSpeaker);
-            }
-          }}
-        />
+        <SpeakerField>
+          <SpeakerInput
+            ref={speakerRef}
+            aria-label="Speaker"
+            data-transcript-edit-field
+            placeholder="Speaker"
+            value={speaker}
+            onChange={(e) => setSpeaker(e.target.value)}
+            onBlur={commitSpeaker}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                e.stopPropagation();
+                setSpeaker(savedSpeaker);
+              }
+            }}
+          />
+          {otherSpeakers.length > 0 && (
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger>
+                <SpeakerMenuButton
+                  type="button"
+                  aria-label="Choose another speaker"
+                  title="Choose another speaker from this transcript"
+                >
+                  <ChevronDown size={12} />
+                </SpeakerMenuButton>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content size="1" align="start">
+                {otherSpeakers.map((name) => (
+                  <DropdownMenu.Item
+                    key={name}
+                    onSelect={() => onEdit({ speaker: name })}
+                  >
+                    {name}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
+          )}
+        </SpeakerField>
         <HeaderRight>
           {canApplyAll && original && (
             <ActionButton

@@ -994,4 +994,23 @@ describe('ApiHandler', () => {
       expect(result).toEqual(mockResponse);
     });
   });
+
+  describe('getTranscriptionCapabilities', () => {
+    it('should GET the deployment meeting modes', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      const mockResponse = {
+        meeting_modes: ['video_conference', 'in_room'],
+        default_meeting_mode: 'video_conference',
+      };
+      mockAxiosInstance.get.mockResolvedValue({ data: mockResponse });
+
+      const result = await api.getTranscriptionCapabilities();
+
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(
+        '/transcription/capabilities',
+        undefined
+      );
+      expect(result).toEqual(mockResponse);
+    });
+  });
 });

@@ -84,6 +84,34 @@ describe('TranscriptPanel edit mode', () => {
     expect(editSegment).toHaveBeenCalledWith('a:1', { speaker: 'Alex' });
   });
 
+  it('offers the other speakers in the transcript as one-click choices', () => {
+    segments = [
+      seg(),
+      seg({ id: '2', segment_id: 'a:2', speaker: 'Speaker 4' }),
+      seg({ id: '3', segment_id: 'a:3', speaker: 'Speaker 2' }),
+    ];
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+
+    const menus = screen.getAllByRole('button', {
+      name: 'Choose another speaker',
+    });
+    fireEvent.keyDown(menus[1], { key: 'Enter' });
+    const choices = screen.getAllByRole('menuitem').map((el) => el.textContent);
+    expect(choices).toEqual(['Speaker 1', 'Speaker 2']);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Speaker 1' }));
+    expect(editSegment).toHaveBeenCalledWith('a:2', { speaker: 'Speaker 1' });
+  });
+
+  it('offers no speaker choices when there is only one speaker', () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: /edit/i }));
+    expect(
+      screen.queryByRole('button', { name: 'Choose another speaker' })
+    ).not.toBeInTheDocument();
+  });
+
   it('does not save unchanged or emptied text', () => {
     renderPanel();
     fireEvent.click(screen.getByRole('button', { name: /edit/i }));

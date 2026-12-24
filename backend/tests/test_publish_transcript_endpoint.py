@@ -221,7 +221,7 @@ class TestPublishTranscriptEndpoint:
         stored = mock_storage.upsert_published_transcript.call_args.args[0]
         assert stored.name == "transcript-101-2026-04-15"
 
-    def test_missing_session_meeting_is_422(
+    def test_playlist_in_no_session_is_422(
         self, client, mock_storage, mock_prodtrack, override_deps
     ):
         mock_storage.get_sessions_containing_playlist.return_value = []
@@ -331,13 +331,18 @@ class TestPublishTranscriptEndpoint:
         assert response.status_code == 502
         mock_storage.upsert_published_transcript.assert_not_awaited()
 
-    def test_session_without_platform_is_422(
+    def test_in_room_session_publishes_under_the_session_with_no_platform(
         self, client, mock_storage, mock_prodtrack, override_deps
     ):
-        """Empty / None platform is rejected so we don't push an invalid value to SG."""
+        """An in-room review has no meeting ID or platform, and still publishes."""
         mock_storage.get_sessions_containing_playlist.return_value = [
-            _session(platform="")
+            _session(meeting_id="", platform="")
         ]
+        mock_storage.get_segments_for_version.return_value = [
+            _segment("2026-04-15T10:00:00Z", "hello")
+        ]
+        mock_storage.get_published_transcript.return_value = None
+        mock_prodtrack.publish_transcript.return_value = "9001"
 
         with mock.patch.dict(os.environ, ENABLE_FLAG):
             response = client.post(
@@ -345,8 +350,58 @@ class TestPublishTranscriptEndpoint:
                 json={"version_id": "101"},
             )
 
-        assert response.status_code == 422
+        assert response.status_code == 200
+        assert response.json()["outcome"] == "created"
+        stand_in = "dna-session-507f1f77bcf86cd799439011"
+        kwargs = mock_prodtrack.publish_transcript.call_args.kwargs
+        assert kwargs["meeting_id"] == stand_in
+        assert kwargs["platform"] is None
+        mock_storage.get_published_transcript.assert_awaited_once_with(
+            "42", "101", stand_in
+        )
+        stored = mock_storage.upsert_published_transcript.call_args.args[0]
+        assert stored.meeting_id == stand_in
+
+    def test_in_room_republish_updates_the_same_row(
+        self, client, mock_storage, mock_prodtrack, override_deps
+    ):
+        mock_storage.get_sessions_containing_playlist.return_value = [
+            _session(meeting_id="", platform="")
+        ]
+        mock_storage.get_segments_for_version.return_value = [
+            _segment("2026-04-15T10:00:00Z", "hello again")
+        ]
+        mock_storage.get_published_transcript.return_value = _published("stale")
+        mock_prodtrack.update_transcript.return_value = True
+
+        with mock.patch.dict(os.environ, ENABLE_FLAG):
+            response = client.post(
+                "/playlists/42/publish-transcript",
+                json={"version_id": "101"},
+            )
+
+        assert response.json()["outcome"] == "updated"
         mock_prodtrack.publish_transcript.assert_not_called()
+
+    def test_the_session_with_a_meeting_is_preferred(
+        self, client, mock_storage, mock_prodtrack, override_deps
+    ):
+        in_room = _session(meeting_id="", platform="")
+        mock_storage.get_sessions_containing_playlist.return_value = [
+            in_room,
+            _session(),
+        ]
+        mock_storage.get_segments_for_version.return_value = [
+            _segment("2026-04-15T10:00:00Z", "hello")
+        ]
+        mock_storage.get_published_transcript.return_value = None
+        mock_prodtrack.publish_transcript.return_value = "9001"
+
+        with mock.patch.dict(os.environ, ENABLE_FLAG):
+            client.post("/playlists/42/publish-transcript", json={"version_id": "101"})
+
+        kwargs = mock_prodtrack.publish_transcript.call_args.kwargs
+        assert (kwargs["meeting_id"], kwargs["platform"]) == ("m-abc", "google_meet")
 
     def test_update_path_uses_stored_entity_type_not_current_env(
         self, client, mock_storage, mock_prodtrack, override_deps

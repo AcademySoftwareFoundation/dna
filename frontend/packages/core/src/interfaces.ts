@@ -1,3 +1,5 @@
+import type { MeetingMode } from './meetingMode';
+
 export type EntityType =
   | 'Project'
   | 'Shot'
@@ -235,6 +237,8 @@ export interface Session {
   meeting_id?: string | null;
   platform?: Platform | null;
   vexa_meeting_id?: number | null;
+  /** Mode recorded when transcription last started; null until then. */
+  meeting_mode?: MeetingMode | null;
   transcription_paused?: boolean;
   transcription_resumed_at?: string | null;
   created_at?: string | null;
@@ -478,6 +482,8 @@ export interface UserSettings {
   prodtrack_page_type: 'version' | 'entity';
   /** ISO 639-1 code forced on the transcriber; '' means auto-detect. */
   transcription_language: string;
+  /** Saved meeting mode; '' means follow the deployment default. */
+  meeting_mode: MeetingMode | '';
   updated_at: string;
   created_at: string;
 }
@@ -490,6 +496,7 @@ export interface UserSettingsUpdate {
   sync_prodtrack_tab_on_version_change?: boolean;
   prodtrack_page_type?: 'version' | 'entity';
   transcription_language?: string;
+  meeting_mode?: MeetingMode | '';
 }
 
 /** Production-specific glossary, keyed by ShotGrid project id. */
