@@ -68,6 +68,7 @@ async def list_playlist_clips(
             by_version.setdefault(segment.version_id, []).append(
                 RecordingClip(
                     recording_id=recording.id,
+                    version_id=segment.version_id,
                     name=segment.name,
                     clip_index=segment.clip_index,
                     duration=segment.end - segment.start,

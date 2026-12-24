@@ -132,6 +132,7 @@ from dna.prodtrack_providers.prodtrack_provider_base import (
 )
 from dna.qc.qc_runner import run_qc_checks_for_draft
 from dna.recording import av_recording_enabled
+from dna.recording.ffmpeg import FfmpegError
 from dna.recording.ingest import (
     MediaRejectedError,
     can_retry_cut,
@@ -156,6 +157,7 @@ from dna.recording.service import (
     start_recording,
     stop_recording,
 )
+from dna.recording.thumbnails import ClipNotFoundError, clip_thumbnail
 from dna.session_providers.session_provider_base import (
     SessionProviderBase,
     get_session_provider,
@@ -2787,6 +2789,44 @@ async def get_playlist_recording_clips(
     """List the recording clips of a playlist's versions."""
     _require_av_recording()
     return await list_playlist_clips(storage, playlist_id)
+
+
+@app.get(
+    "/recordings/{recording_id}/clips/{version_id}/{clip_index}/thumbnail",
+    tags=["Recording"],
+    summary="Get a recording clip's thumbnail",
+    description=(
+        "A JPEG of the middle frame of a clip, 320 pixels wide. It is made "
+        "the first time it is asked for and kept beside the clip. Returns "
+        "404 if there is no such clip or its file is gone, and 503 if the "
+        "frame cannot be read, for example because ffmpeg is not installed."
+    ),
+    response_class=FileResponse,
+    responses=error_responses(404, 503),
+)
+async def get_recording_clip_thumbnail(
+    recording_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+    version_id: str = PathParam(description="Reviewed version the clip shows"),
+    clip_index: int = PathParam(
+        ge=1, description="Which visit to the version within the recording, from 1"
+    ),
+) -> FileResponse:
+    """Return the thumbnail of one recording clip."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    try:
+        path = await clip_thumbnail(recording, version_id, clip_index)
+    except ClipNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except FfmpegError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    return FileResponse(
+        path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @app.post(

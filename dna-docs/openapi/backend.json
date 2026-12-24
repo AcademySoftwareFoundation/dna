@@ -2452,10 +2452,16 @@
             "description": "Recording session the clip was cut from",
             "title": "Recording Id",
             "type": "string"
+          },
+          "version_id": {
+            "description": "Reviewed version the clip shows",
+            "title": "Version Id",
+            "type": "string"
           }
         },
         "required": [
           "recording_id",
+          "version_id",
           "name",
           "clip_index",
           "duration",
@@ -5094,7 +5100,8 @@
                 "duration": 184.5,
                 "name": "mk020_0010_comp_v003_recording_2026-10-14_170000_clip01",
                 "published": false,
-                "recording_id": "67f0c31be4b0a1b2c3d4e901"
+                "recording_id": "67f0c31be4b0a1b2c3d4e901",
+                "version_id": "6990"
               }
             ],
             "version_id": "6990"
@@ -7981,6 +7988,101 @@
           }
         ],
         "summary": "Get a recording",
+        "tags": [
+          "Recording"
+        ]
+      }
+    },
+    "/recordings/{recording_id}/clips/{version_id}/{clip_index}/thumbnail": {
+      "get": {
+        "description": "A JPEG of the middle frame of a clip, 320 pixels wide. It is made the first time it is asked for and kept beside the clip. Returns 404 if there is no such clip or its file is gone, and 503 if the frame cannot be read, for example because ffmpeg is not installed.",
+        "operationId": "get_recording_clip_thumbnail_recordings__recording_id__clips__version_id___clip_index__thumbnail_get",
+        "parameters": [
+          {
+            "description": "Recording session ID returned when the recording was started.",
+            "in": "path",
+            "name": "recording_id",
+            "required": true,
+            "schema": {
+              "title": "Recording Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Reviewed version the clip shows",
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "description": "Reviewed version the clip shows",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which visit to the version within the recording, from 1",
+            "in": "path",
+            "name": "clip_index",
+            "required": true,
+            "schema": {
+              "description": "Which visit to the version within the recording, from 1",
+              "minimum": 1,
+              "title": "Clip Index",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A tool the operation depends on is missing or failed on the server"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get a recording clip's thumbnail",
         "tags": [
           "Recording"
         ]

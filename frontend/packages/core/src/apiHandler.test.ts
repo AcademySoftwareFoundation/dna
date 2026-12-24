@@ -857,6 +857,29 @@ describe('ApiHandler', () => {
       );
     });
 
+    it('getRecordingClipThumbnailUrl fetches the image as a blob', async () => {
+      const api = createApiHandler({ baseURL: 'http://localhost:8000' });
+      const blob = new Blob(['jpeg'], { type: 'image/jpeg' });
+      mockAxiosInstance.get.mockResolvedValue({ data: blob });
+      const createObjectURL = vi
+        .spyOn(URL, 'createObjectURL')
+        .mockReturnValue('blob:thumb');
+
+      const url = await api.getRecordingClipThumbnailUrl({
+        recording_id: 'rec 1',
+        version_id: '6990',
+        clip_index: 2,
+      });
+
+      expect(mockAxiosInstance.get).toHaveBeenCalledWith(
+        '/recordings/rec%201/clips/6990/2/thumbnail',
+        { responseType: 'blob' }
+      );
+      expect(createObjectURL).toHaveBeenCalledWith(blob);
+      expect(url).toBe('blob:thumb');
+      createObjectURL.mockRestore();
+    });
+
     it('publishRecording posts without a timeout', async () => {
       const api = createApiHandler({ baseURL: 'http://localhost:8000' });
       mockAxiosInstance.post.mockResolvedValue({

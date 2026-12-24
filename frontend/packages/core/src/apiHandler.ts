@@ -45,6 +45,7 @@ import {
   PublishRecordingResponse,
   RecordingConfig,
   RecordingSession,
+  RecordingClip,
   VersionRecordingClips,
   UpdateVersionStatusParams,
   UpdateVersionStatusResponse,
@@ -611,6 +612,21 @@ class ApiHandler {
       `/playlists/${encodeURIComponent(playlistId)}/recordings`
     );
     return clips ?? [];
+  }
+
+  /**
+   * A clip's thumbnail as an object URL. Fetched rather than linked so the
+   * request carries the user's token.
+   */
+  async getRecordingClipThumbnailUrl(
+    clip: Pick<RecordingClip, 'recording_id' | 'version_id' | 'clip_index'>
+  ): Promise<string> {
+    const response = await this.axiosInstance.get<Blob>(
+      `/recordings/${encodeURIComponent(clip.recording_id)}/clips/` +
+        `${encodeURIComponent(clip.version_id)}/${clip.clip_index}/thumbnail`,
+      { responseType: 'blob' }
+    );
+    return URL.createObjectURL(response.data);
   }
 
   /** Retry cutting a recording whose cut failed. */

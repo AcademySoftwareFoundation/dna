@@ -1,13 +1,15 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import type { RecordingClip } from '@dna/core';
-import { render, screen } from '../test/render';
+import { render, screen, waitFor } from '../test/render';
+import { apiHandler } from '../api';
 import { VersionRecordingRow } from './RecordingPublishRow';
 import { formatClipDuration, unpublishedClips } from './recordingText';
 
 function clip(overrides: Partial<RecordingClip> = {}): RecordingClip {
   return {
     recording_id: 'rec1',
+    version_id: '100',
     name: 'shot010_v003_recording_2026-12-23_101500_clip01',
     clip_index: 1,
     duration: 65,
@@ -35,6 +37,46 @@ describe('unpublishedClips', () => {
 });
 
 describe('VersionRecordingRow', () => {
+  beforeEach(() => {
+    vi.spyOn(apiHandler, 'getRecordingClipThumbnailUrl').mockImplementation(
+      async (c) => `blob:clip${c.clip_index}`
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows a frame and length for each clip', async () => {
+    const { container } = render(
+      <VersionRecordingRow
+        clips={[clip(), clip({ clip_index: 2, duration: 30, published: true })]}
+        checked
+        onCheckedChange={vi.fn()}
+      />
+    );
+    await waitFor(() =>
+      expect(container.querySelectorAll('img')).toHaveLength(2)
+    );
+    expect(container.querySelector('img')).toHaveAttribute('src', 'blob:clip1');
+    expect(screen.getByLabelText('Clip 1')).toHaveTextContent('1:05');
+    expect(
+      screen.getByLabelText('Clip 2, already published')
+    ).toHaveTextContent('0:30');
+  });
+
+  it('shows a plain tile when a clip has no thumbnail', async () => {
+    const fetch = vi
+      .spyOn(apiHandler, 'getRecordingClipThumbnailUrl')
+      .mockRejectedValue(new Error('gone'));
+    const { container } = render(
+      <VersionRecordingRow clips={[clip()]} checked onCheckedChange={vi.fn()} />
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(screen.getByLabelText('Clip 1')).toHaveTextContent('1:05');
+    expect(container.querySelector('img')).toBeNull();
+  });
+
   it('renders nothing for a version with no clips', () => {
     render(
       <VersionRecordingRow clips={[]} checked onCheckedChange={vi.fn()} />

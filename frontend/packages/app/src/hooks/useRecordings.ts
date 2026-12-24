@@ -4,6 +4,7 @@ import type {
   DNAEvent,
   PublishRecordingParams,
   PublishRecordingResponse,
+  RecordingClip,
   RecordingConfig,
   RecordingSession,
   RecordingStatusEventPayload,
@@ -38,6 +39,25 @@ export function usePlaylistRecordingClips(playlistId: string | null) {
     retry: false,
   });
   return { data, ...rest };
+}
+
+/**
+ * Object URL of a clip's thumbnail; undefined while loading or if there is
+ * none. Kept for the life of the page: a clip's frame never changes.
+ */
+export function useRecordingClipThumbnail(clip: RecordingClip) {
+  return useQuery<string>({
+    queryKey: [
+      'recordingClipThumbnail',
+      clip.recording_id,
+      clip.version_id,
+      clip.clip_index,
+    ],
+    queryFn: () => apiHandler.getRecordingClipThumbnailUrl(clip),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+  });
 }
 
 export function usePublishRecording() {

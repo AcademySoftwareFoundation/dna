@@ -793,6 +793,8 @@ export interface RecordingStatusEventPayload {
 /** A recording clip of a version, as listed for the publish dialog. */
 export interface RecordingClip {
   recording_id: string;
+  /** Reviewed version the clip shows. */
+  version_id: string;
   name: string;
   clip_index: number;
   duration: number;

@@ -350,6 +350,7 @@ class RecordingClip(BaseModel):
     """A recording clip of a version, as listed for clients."""
 
     recording_id: str = Field(description="Recording session the clip was cut from")
+    version_id: str = Field(description="Reviewed version the clip shows")
     name: str = Field(description="Name of the clip, without a file extension")
     clip_index: int = Field(
         description="Which visit to the version within its recording, from 1"
@@ -374,6 +375,7 @@ class VersionRecordingClips(BaseModel):
                     "clips": [
                         {
                             "recording_id": "67f0c31be4b0a1b2c3d4e901",
+                            "version_id": "6990",
                             "name": "mk020_0010_comp_v003_recording_"
                             "2026-10-14_170000_clip01",
                             "clip_index": 1,

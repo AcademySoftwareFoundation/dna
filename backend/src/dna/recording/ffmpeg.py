@@ -136,3 +136,53 @@ async def cut(source: Path, start: float, duration: float, dest: Path) -> None:
         os.replace(partial, dest)
     finally:
         partial.unlink(missing_ok=True)
+
+
+# Wide enough to recognise a shot in a list; small enough to send many.
+THUMBNAIL_WIDTH = 320
+
+
+def thumbnail_command(source: Path, at: float, dest: Path) -> list[str]:
+    """The ffmpeg command that saves the frame ``at`` seconds in as a JPEG."""
+    return [
+        "ffmpeg",
+        "-nostdin",
+        "-y",
+        "-v",
+        "error",
+        "-ss",
+        f"{at:.3f}",
+        "-i",
+        str(source),
+        "-frames:v",
+        "1",
+        "-vf",
+        f"scale={THUMBNAIL_WIDTH}:-2",
+        "-c:v",
+        "mjpeg",
+        "-q:v",
+        "4",
+        "-update",
+        "1",
+        "-f",
+        "image2",
+        str(dest),
+    ]
+
+
+async def thumbnail(source: Path, at: float, dest: Path) -> None:
+    """Save the frame ``at`` seconds into ``source`` as a JPEG at ``dest``.
+
+    Written under a temporary name and moved into place, like a clip. Fails
+    if ffmpeg writes nothing, which it does without complaint when ``at`` is
+    past the end of the video.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partial = dest.with_name(f".{dest.name}.partial")
+    try:
+        await _run(*thumbnail_command(source, at, partial))
+        if not partial.is_file() or partial.stat().st_size == 0:
+            raise FfmpegError(f"No frame could be read from {source.name}")
+        os.replace(partial, dest)
+    finally:
+        partial.unlink(missing_ok=True)
