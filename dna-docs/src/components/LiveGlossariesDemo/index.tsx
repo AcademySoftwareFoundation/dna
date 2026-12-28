@@ -12,7 +12,7 @@ const GlossariesDemo = lazy(() => import('./GlossariesDemo'));
 /**
  * The Settings AI tab's Glossaries section, live: Contribute links to the
  * global glossary on GitHub, and the guide walks through adding a term to
- * the project glossary. Used in docs/guides/6-ai.mdx.
+ * the project glossary. Used in docs/guides/7-ai.mdx.
  */
 export default function LiveGlossariesDemo({caption}: {caption?: ReactNode}): ReactNode {
   const placeholder = <div className={styles.placeholder} />;

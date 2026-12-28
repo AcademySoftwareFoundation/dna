@@ -1,0 +1,247 @@
+/* DNA's sidebar on the left and a pretend RV window on the right, framed by
+   the transcription demo's styles (see RecordingDemo.tsx). */
+
+/* Taller than the transcription demo: DNA's Recording menu opens upward and
+   is longer than the Transcription one. */
+.app {
+  height: 460px;
+}
+
+.sidebar {
+  width: 320px;
+}
+
+/* Says which app the left side is, as RV's menu bar does for the right. */
+.appName {
+  padding: 10px 16px 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--c-text-2);
+}
+
+/* ---------- The pretend RV window: always dark, as RV is ---------- */
+.rv {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  color: #d6d6d6;
+  background: #1b1b1b;
+}
+
+.rvMenuBar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+  background: #2b2b2b;
+  border-bottom: 1px solid #111;
+}
+
+.rvApp {
+  flex-shrink: 0;
+  padding: 0 8px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.rvMenuName {
+  padding: 2px 8px;
+  color: #d6d6d6;
+  white-space: nowrap;
+  border-radius: 4px;
+}
+
+/* One line of names; those that don't fit wrap onto a second line, which
+   is cut off, rather than being squeezed or pushing the DNA menu out. */
+.rvOtherMenus {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-width: 0;
+  height: 24px;
+  overflow: hidden;
+}
+
+.rvMenuWrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.rvMenuTitle {
+  font-size: 13px;
+  line-height: inherit;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.rvMenuTitle:hover,
+.rvMenuTitleOpen {
+  color: #fff;
+  background: #3d6fd6;
+}
+
+.rec {
+  color: #ff5a52;
+}
+
+.rvMenuTitle:hover .rec,
+.rvMenuTitleOpen .rec {
+  color: #fff;
+}
+
+.rvMenu {
+  position: absolute;
+  top: calc(100% + 3px);
+  right: 0;
+  z-index: 2;
+  min-width: 268px;
+  padding: 4px;
+  font-size: 13px;
+  background: #2f2f2f;
+  border: 1px solid #4a4a4a;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.rvItem {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 3px 12px 3px 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e6e6e6;
+  text-align: left;
+  white-space: nowrap;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+}
+
+button.rvItem {
+  cursor: pointer;
+}
+
+button.rvItem:hover {
+  color: #fff;
+  background: #3d6fd6;
+}
+
+.rvItemDisabled {
+  color: #8a8a8a;
+}
+
+.rvItemInert {
+  cursor: default;
+}
+
+.rvTick {
+  flex-shrink: 0;
+  width: 18px;
+  text-align: center;
+}
+
+.rvSeparator {
+  height: 1px;
+  margin: 4px 0;
+  background: #4a4a4a;
+}
+
+.rvViewer {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 16px;
+  background: #121212;
+}
+
+.rvImage {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* Drawn over the picture in RV's annotation red while recording. The box
+   matches the viewer's padding and the SVG fits like the image does, so the
+   shapes stay on the picture. Each shape draws itself in, one after another. */
+.rvAnnotation {
+  position: absolute;
+  inset: 16px;
+  width: calc(100% - 32px);
+  height: calc(100% - 32px);
+  fill: none;
+  stroke: #ff3b30;
+  stroke-width: 0.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.rvAnnotation ellipse,
+.rvAnnotation path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: rv-draw 0.9s ease-out 1.2s forwards;
+}
+
+.rvAnnotation g > :nth-child(2) {
+  animation-delay: 2.3s;
+}
+
+@keyframes rv-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rvAnnotation ellipse,
+  .rvAnnotation path {
+    stroke-dashoffset: 0;
+    animation: none;
+  }
+}
+
+.rvSource {
+  position: absolute;
+  bottom: 8px;
+  left: 12px;
+  font-size: 11px;
+  color: #8a8a8a;
+}
+
+/* Stacked on narrow columns: RV first, since its step comes first. */
+@media (max-width: 720px) {
+  .app {
+    flex-direction: column-reverse;
+    height: auto;
+  }
+
+  .sidebar {
+    width: 100%;
+    height: 420px;
+    border-top: 1px solid var(--c-sidebar-border);
+    border-bottom: none;
+  }
+
+  .rv {
+    flex: none;
+    height: 300px;
+  }
+
+
+  .rvMenu {
+    right: auto;
+    left: 0;
+  }
+}

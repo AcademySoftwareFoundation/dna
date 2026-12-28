@@ -24,7 +24,7 @@ const FeatureList: FeatureItem[] = [
   },
   {
     title: 'Set Rules for Note QC',
-    to: '/docs/9-note-qc',
+    to: '/docs/10-note-qc',
     description: (
       <>
         Build simple yet powerful checks — Production teams can write rules in natural language that the LLM can use to perform actions or suggest changes.

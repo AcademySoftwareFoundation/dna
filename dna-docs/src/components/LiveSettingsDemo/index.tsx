@@ -11,7 +11,7 @@ const SettingsDemo = lazy(() => import('./SettingsDemo'));
 
 /**
  * The Settings dialog, to look through: all four tabs switch and scroll,
- * and nothing else responds. Used in docs/guides/10-settings.mdx.
+ * and nothing else responds. Used in docs/guides/11-settings.mdx.
  */
 export default function LiveSettingsDemo({caption}: {caption?: ReactNode}): ReactNode {
   const placeholder = <div className={styles.placeholder} />;

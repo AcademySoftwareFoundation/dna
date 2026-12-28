@@ -1,0 +1,62 @@
+---
+sidebar_position: 6
+slug: /6-recording
+title: Recording
+---
+
+import LiveRecordingDemo from '@site/src/components/LiveRecordingDemo';
+
+Recording allows you to keep a whole review: the picture on the screen, the sound in the room, and the [transcript](./5-transcription.mdx) of what was said. When the review ends, DNA cuts the recording into one clip for each version that was looked at, so the conversation about a shot can be watched back and published alongside its notes, and found easily when someone needs more context.
+
+For [in-room](./5-transcription#in-room-transcription) sessions, recordings are made by RV on the computer driving the review, and started and stopped from DNA. The person running the review in DNA doesn't have to be the person driving RV.
+
+Recording has to be turned on for your DNA deployment, so if you don't see the settings described below, ask whoever runs DNA at your studio. [Setting it up](#setting-it-up) lists what they need.
+
+## Turning recording on
+
+Two settings matter here:
+
+1. Open Settings. On the **General** tab, set **Meeting Type** to **In-Room**.
+2. On the **Recording** tab, switch on **Enable Feature**.
+
+With recording on, the **Recording** menu takes the place of the Transcription menu in the sidebar. Recording includes live transcription, so there is nothing separate to start.
+
+The Recording tab also has a **Recording location**: which is the folder on the DNA server where recordings and their clips are kept. You should leave it empty if you want to use your studio's default. Recordings stay there until someone removes them by hand; DNA does not delete them.
+
+## Getting RV ready
+
+On the machine driving the review:
+
+1. Open RV and sign in to DNA from the **DNA** menu, as described in [RV Integration](./8-rv-integration.mdx).
+2. Choose the session to record with **DNA > Choose session...**, if your studio uses [sessions](./13-sessions.mdx).
+3. Tick **DNA > Let DNA Start and Stop Recording**. A line under it reads **DNA control: connected** once DNA can reach RV.
+
+The setting is remembered, so this is a one-off on each review computer. The recommended RV package to use with this version of DNA's frontend has no start or stop of its own: recordings are run from DNA.
+
+If the Recording menu in DNA says no review player is connected, this is the step that is missing, or RV is on a different session from the one you have open.
+
+## Recording a review
+
+Open the **Recording** menu in the sidebar.
+
+### Choosing the microphone
+
+**Microphone** decides where the sound comes from:
+
+- **RV Session** uses the microphone of the computer running RV. Pick this when the review computer has the room's microphone.
+- **Local** uses a microphone on your own computer, sent from your browser. Pick the microphone in the menu that appears below, and allow microphone access if your browser asks. A level meter shows what it is picking up while you record.
+
+A single microphone in the middle of the table works better than a laptop's built-in one.
+
+### Starting, pausing and stopping
+
+Click **Start Recording**. The recording only starts once the microphone is heard and transcription is running, which takes a moment, and longer the first time after the transcription server restarts. If something is wrong (no microphone, a silent one, transcription can't be reached) the recording doesn't start and the menu says why.
+
+While recording:
+
+- The sidebar button shows **Recording** with a red dot, and the menu shows the elapsed time.
+- RV's menu bar reads **DNA ● REC**.
+- The pause button on the right of the sidebar button pauses the recording, for a break say. Resume starts a new recording, so a review paused once is two recordings; both are cut into clips in the same way.
+- **Stop Recording** in the menu ends the recording and your clips start getting prepped for publish.
+
+<LiveRecordingDemo caption="Follow the steps to let DNA run the recording in RV, then start, pause, resume and stop it from DNA. Nothing is really recorded." />

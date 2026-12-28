@@ -16,9 +16,9 @@ type LivePublishDemoProps = {
 };
 
 /**
- * The Publish Notes dialog, live. In docs/guides/8-publishing.mdx it walks
- * through leaving the version's status, note and transcript out or in, then
- * publishing. With mode="qc", in docs/guides/9-note-qc.mdx, it walks through
+ * The Publish Notes dialog, live. In docs/guides/9-publishing.mdx it walks
+ * through leaving the version's status, note, transcript and recording out or in, then
+ * publishing. With mode="qc", in docs/guides/10-note-qc.mdx, it walks through
  * fixing a Note QC warning instead.
  */
 export default function LivePublishDemo({caption, mode}: LivePublishDemoProps): ReactNode {

@@ -1,5 +1,6 @@
 import {useEffect} from 'react';
-import {DEMO_DEFAULT_MIC, useTranscriptionDemo} from './transcription';
+import {useRecordingDemoIfAny} from './recording';
+import {DEMO_DEFAULT_MIC, useTranscriptionDemo, useTranscriptionDemoIfAny} from './transcription';
 
 // Stands in for the app's hooks module when InRoomTranscriptionPanel imports
 // it (see plugins/dna-app-embed.ts): a pretend pair of microphones and a
@@ -25,11 +26,18 @@ export function useAudioInputDevices(_enabled: boolean) {
   };
 }
 
-/** A level that moves like speech while the pretend recorder is live. */
+/**
+ * A level that moves like speech while the pretend recorder is live: the
+ * transcription demo's, or the recording demo's microphone of this computer
+ * (its menu borrows the same level meter).
+ */
 export function useInRoomLevel(onLevel: (peak: number) => void): void {
-  const {inRoomStatus} = useTranscriptionDemo();
+  const transcription = useTranscriptionDemoIfAny();
+  const recording = useRecordingDemoIfAny();
+  const live =
+    transcription?.inRoomStatus === 'recording' || recording?.localMic === 'recording';
   useEffect(() => {
-    if (inRoomStatus !== 'recording') {
+    if (!live) {
       onLevel(0);
       return;
     }
@@ -40,5 +48,5 @@ export function useInRoomLevel(onLevel: (peak: number) => void): void {
       onLevel(level);
     }, 100);
     return () => clearInterval(timer);
-  }, [inRoomStatus, onLevel]);
+  }, [live, onLevel]);
 }

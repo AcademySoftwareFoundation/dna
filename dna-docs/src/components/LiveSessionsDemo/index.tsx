@@ -11,7 +11,7 @@ const LoginDemo = lazy(() => import('../LiveLoginDemo/LoginDemo'));
  * Opening a session, live: the app's sign-in screen with sessions switched
  * on, already signed in with a project chosen, so it starts at the step
  * that opens an existing session or creates a new one. Sample sessions; see
- * LiveLoginDemo/appMocks/useSessions.ts. Used in docs/guides/12-sessions.mdx.
+ * LiveLoginDemo/appMocks/useSessions.ts. Used in docs/guides/13-sessions.mdx.
  */
 export default function LiveSessionsDemo({caption}: {caption?: ReactNode}): ReactNode {
   const placeholder = <div className={styles.placeholder} />;

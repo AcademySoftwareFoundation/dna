@@ -127,12 +127,12 @@ export default function HomepageLlm(): ReactNode {
               DNA can draft a note for the version in review from its transcript, its production
               context and anything you have already written. Insert the draft, copy it, or ask
               for another take; the prompt and glossaries are yours to edit.{' '}
-              <Link to="/docs/6-ai">Read the AI guide</Link>.
+              <Link to="/docs/7-ai">Read the AI guide</Link>.
             </p>
             <p>
               The same model can check notes before they go out. Write checks in plain language
               and DNA flags the notes that fail, suggests a fix, and blocks publishing on
-              errors. <Link to="/docs/9-note-qc">Read the Note QC guide</Link>.
+              errors. <Link to="/docs/10-note-qc">Read the Note QC guide</Link>.
             </p>
             <p>
               The model is your choice: set <code>LLM_PROVIDER</code> to a hosted provider, or
