@@ -11,7 +11,7 @@ const NoteQcDemo = lazy(() => import('./NoteQcDemo'));
 
 /**
  * The Settings AI tab's Note QC section, live: the guide walks through
- * adding a check. Used in docs/guides/9-note-qc.mdx.
+ * adding a check. Used in docs/guides/10-note-qc.mdx.
  */
 export default function LiveNoteQcDemo({caption}: {caption?: ReactNode}): ReactNode {
   const placeholder = <div className={styles.placeholder} />;

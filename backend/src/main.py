@@ -14,16 +14,14 @@ from pathlib import Path
 from typing import Annotated, Any, Optional, cast
 
 from fastapi import (
+    BackgroundTasks,
     Depends,
     FastAPI,
     File,
     HTTPException,
-    Query,
-    Request,
-    UploadFile,
-    WebSocket,
-    WebSocketDisconnect,
 )
+from fastapi import Path as PathParam
+from fastapi import Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -41,6 +39,7 @@ from dna.glossary_config import (
     get_default_glossary_global,
     inject_glossaries,
 )
+from dna.in_review_history import changed_history
 from dna.llm_providers.llm_provider_base import LLMProviderBase, get_llm_provider
 from dna.meeting_mode import (
     get_transcription_capabilities,
@@ -110,6 +109,19 @@ from dna.models import (
     Version,
 )
 from dna.models.entity import ENTITY_MODELS, EntityBase
+from dna.models.recording_session import (
+    CreateRecordingSessionRequest,
+    PublishRecordingRequest,
+    PublishRecordingResponse,
+    RecordedInReviewChangesRequest,
+    RecorderStartRequest,
+    RecorderStatus,
+    RecordingConfig,
+    RecordingSession,
+    RecordingState,
+    StopRecordingSessionRequest,
+    VersionRecordingClips,
+)
 from dna.models.transcription import (
     DEFAULT_TRANSCRIPTION_LANGUAGE,
     MeetingMode,
@@ -122,6 +134,40 @@ from dna.prodtrack_providers.prodtrack_provider_base import (
     get_prodtrack_provider,
 )
 from dna.qc.qc_runner import run_qc_checks_for_draft
+from dna.recording import av_recording_enabled, live_audio
+from dna.recording.ffmpeg import FfmpegError
+from dna.recording.ingest import (
+    MediaRejectedError,
+    can_retry_cut,
+    cut_when_ready,
+    log_recorded_changes,
+    store_media,
+)
+from dna.recording.paths import (
+    allow_any_recording_path,
+    recording_root,
+    resolve_recording_folder,
+)
+from dna.recording.publish import (
+    NothingToPublishError,
+    RecordingPublishError,
+    list_playlist_clips,
+    publish_version_recording,
+)
+from dna.recording.remote import (
+    NoRecorderError,
+    RecorderRefusedError,
+    RecorderTimeoutError,
+    get_recorder_registry,
+    status_of,
+)
+from dna.recording.service import (
+    RecordingConflictError,
+    log_in_review_change,
+    start_recording,
+    stop_recording,
+)
+from dna.recording.thumbnails import ClipNotFoundError, clip_thumbnail
 from dna.session_providers.session_provider_base import (
     SessionProviderBase,
     get_session_provider,
@@ -286,6 +332,14 @@ tags_metadata = [
             "External review sessions from the session provider, and the "
             "playlists DNA has linked to each session. Routes return 404 when "
             "SESSION_PROVIDER is none."
+        ),
+    },
+    {
+        "name": "Recording",
+        "description": (
+            "Audio/video recordings of a review, sent to DNA by a review tool "
+            "and cut into one clip per version reviewed. Routes return 404 "
+            "unless `DNA_ENABLE_AV_RECORDING=true`."
         ),
     },
     {
@@ -503,6 +557,31 @@ async def startup_event():
     if callable(ensure_indexes):
         await ensure_indexes()
     await service.resubscribe_to_active_meetings()
+    if av_recording_enabled():
+        await _fail_interrupted_cuts(storage)
+
+
+async def _fail_interrupted_cuts(storage: StorageProviderBase) -> None:
+    """Mark recordings that were being cut when the backend last stopped.
+
+    Nothing is cutting them any more; as failed they can be cut again.
+    """
+    try:
+        count = await storage.update_recording_sessions_in_state(
+            RecordingState.SEGMENTING.value,
+            {
+                "state": RecordingState.FAILED.value,
+                "error": "Cutting was interrupted by a restart. Try again.",
+            },
+        )
+        if count:
+            logging.getLogger(__name__).warning(
+                "Marked %d recording(s) interrupted while being cut", count
+            )
+    except Exception:
+        logging.getLogger(__name__).exception(
+            "Could not check for recordings interrupted while being cut"
+        )
 
 
 @app.on_event("shutdown")
@@ -696,6 +775,12 @@ async def websocket_endpoint(websocket: WebSocket):
     - bot.status_changed: Bot status updates
     - transcription.completed / transcription.error: Transcription lifecycle events
     - session.in_review_changed: Session in-review version or pin state changed
+    - recording.status_changed: A recording of a session started, stopped or
+      failed (`recording_id`, `session_id`, `state`, `error`)
+    - recording.recorder_changed: A recorder that DNA can ask to start and
+      stop recording connected to a session, left it, was paused or
+      reported what it is doing (`session_id`, `connected`, `user`,
+      `source`, `connected_at`, `paused`, `phase`, `progress`, `microphone`)
     - segment.updated: A user edited or reverted a stored transcript segment
       (`playlist_id`, `version_id`, `segment`)
     - speakers.renamed: A speaker was renamed across a session's segments
@@ -2268,7 +2353,9 @@ async def update_session_playlists(
     description=(
         "Update the session in-review playlist/version/pin. While pinned, "
         "moving or clearing in-review returns 409 unless the same request "
-        "sets in_review_pinned to false. Broadcasts session.in_review_changed."
+        "sets in_review_pinned to false. Broadcasts session.in_review_changed. "
+        "While the session is being recorded, each change is also logged to "
+        "the recording."
     ),
     response_model=Session,
     responses=error_responses(404, 409),
@@ -2309,6 +2396,9 @@ async def update_session_in_review(
         if data.in_review_pinned is not None:
             fields["in_review_pinned"] = data.in_review_pinned
 
+    history = changed_history(existing, fields)
+    if history is not None:
+        fields["in_review_history"] = history
     updated = await storage.update_session(session_id, fields) if fields else existing
     if updated is None:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -2323,6 +2413,8 @@ async def update_session_in_review(
             "in_review_pinned": updated.in_review_pinned,
         },
     )
+    if av_recording_enabled():
+        await log_in_review_change(storage, updated, data.occurred_at)
     return updated
 
 
@@ -2365,6 +2457,548 @@ async def update_session_transcription(
 
 
 # -----------------------------------------------------------------------------
+# Recording endpoints
+# -----------------------------------------------------------------------------
+
+
+def _require_av_recording() -> None:
+    if not av_recording_enabled():
+        raise HTTPException(status_code=404, detail="Not Found")
+
+
+async def _require_recording(
+    storage: StorageProviderBase, recording_id: str
+) -> RecordingSession:
+    recording = await storage.get_recording_session(recording_id)
+    if recording is None:
+        raise HTTPException(status_code=404, detail="Recording not found")
+    return recording
+
+
+@app.get(
+    "/recording/config",
+    tags=["Recording"],
+    summary="Get recording configuration",
+    description=(
+        "Where this deployment keeps recordings and whether users may choose "
+        "a location outside that folder. Returns 404 when recording is off, "
+        "which is how clients tell whether to offer recording at all."
+    ),
+    response_model=RecordingConfig,
+    responses=error_responses(404),
+)
+async def get_recording_config(_: CurrentUserDep) -> RecordingConfig:
+    """Report how this deployment keeps recordings."""
+    _require_av_recording()
+    return RecordingConfig(
+        root=str(recording_root()), allow_any_path=allow_any_recording_path()
+    )
+
+
+@app.post(
+    "/sessions/{session_id}/recordings",
+    tags=["Recording"],
+    summary="Start a recording of a session",
+    description=(
+        "Start a recording session on a DNA session. The sender captures the "
+        "media itself and delivers it later; from here on, every in-review "
+        "change on the session is logged to the recording so it can be cut "
+        "into one clip per version. Returns 409 if the session is already "
+        "being recorded. Broadcasts recording.status_changed."
+    ),
+    response_model=RecordingSession,
+    status_code=201,
+    responses=error_responses(404, 409),
+)
+async def create_recording_session(
+    session_id: str,
+    request: CreateRecordingSessionRequest,
+    storage: StorageProviderDep,
+    current_user: CurrentUserDep,
+) -> RecordingSession:
+    """Start recording a DNA session."""
+    _require_av_recording()
+    dna_session = await _require_dna_session(storage, session_id)
+    try:
+        return await start_recording(storage, dna_session, request, current_user)
+    except RecordingConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@app.get(
+    "/sessions/{session_id}/recorder",
+    tags=["Recording"],
+    summary="Get a session's recorder",
+    description=(
+        "Whether a sender, such as RV, is connected that DNA can ask to start "
+        "and stop recording this session. Kept current by the "
+        "recording.recorder_changed event."
+    ),
+    response_model=RecorderStatus,
+    responses=error_responses(404),
+)
+async def get_session_recorder(
+    session_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> RecorderStatus:
+    """Say whether a recorder is connected to a DNA session."""
+    _require_av_recording()
+    await _require_dna_session(storage, session_id)
+    return status_of(get_recorder_registry().get(session_id))
+
+
+async def _ask_recorder(
+    session_id: str, action: str, user: str, **options: Any
+) -> RecorderStatus:
+    registry = get_recorder_registry()
+    try:
+        await getattr(registry, action)(session_id, user, **options)
+    except (NoRecorderError, RecorderRefusedError) as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except RecorderTimeoutError as e:
+        raise HTTPException(status_code=504, detail=str(e)) from e
+    return status_of(registry.get(session_id))
+
+
+_RECORDER_ACTIONS = {
+    "start": (
+        "Ask the recorder to start recording",
+        "Ask the session's connected recorder to start recording, and wait "
+        "for its answer. The recorder starts the recording itself, as if it "
+        "had been started there, so recording.status_changed follows. Returns "
+        "409 with the reason if no recorder is connected or it could not "
+        "start (no microphone, say), and 504 if it does not answer.",
+    ),
+    "pause": (
+        "Pause recording",
+        "Ask the recorder to stop the recording under way, and mark the "
+        "session's recorder as paused. The recording that was running is "
+        "delivered and cut as usual; resuming starts a new one, so a review "
+        "paused once has two recordings. Returns 409 with the reason if no "
+        "recorder is connected or it is not recording, and 504 if it does "
+        "not answer.",
+    ),
+    "resume": (
+        "Resume recording",
+        "Ask the recorder to start a new recording after a pause. Returns "
+        "409 with the reason if no recorder is connected or it could not "
+        "start, and 504 if it does not answer.",
+    ),
+    "stop": (
+        "Ask the recorder to stop recording",
+        "Ask the session's connected recorder to stop recording, and wait for "
+        "its answer. The recorder then delivers its media as usual. While "
+        "paused nothing is recording, and this just ends the pause. Returns "
+        "409 with the reason if no recorder is connected or it is not "
+        "recording, and 504 if it does not answer.",
+    ),
+}
+
+
+def _recorder_action_route(action: str, summary: str, description: str) -> None:
+    if action in ("start", "resume"):
+
+        async def ask_session_recorder(
+            session_id: str,
+            storage: StorageProviderDep,
+            current_user: CurrentUserDep,
+            request: Optional[RecorderStartRequest] = None,
+        ) -> RecorderStatus:
+            _require_av_recording()
+            await _require_dna_session(storage, session_id)
+            audio = (request or RecorderStartRequest()).audio
+            return await _ask_recorder(
+                session_id, action, current_user, audio=audio.value
+            )
+
+    else:
+
+        async def ask_session_recorder(  # type: ignore[misc]
+            session_id: str,
+            storage: StorageProviderDep,
+            current_user: CurrentUserDep,
+        ) -> RecorderStatus:
+            _require_av_recording()
+            await _require_dna_session(storage, session_id)
+            return await _ask_recorder(session_id, action, current_user)
+
+    ask_session_recorder.__name__ = f"{action}_session_recorder"
+    app.post(
+        f"/sessions/{{session_id}}/recorder/{action}",
+        tags=["Recording"],
+        summary=summary,
+        description=description,
+        response_model=RecorderStatus,
+        responses=error_responses(404, 409, 504),
+    )(ask_session_recorder)
+
+
+for _action, (_summary, _description) in _RECORDER_ACTIONS.items():
+    _recorder_action_route(_action, _summary, _description)
+
+
+@app.get(
+    "/sessions/{session_id}/recordings",
+    tags=["Recording"],
+    summary="List a session's recordings",
+    description="Recording sessions of a DNA session, oldest first.",
+    response_model=list[RecordingSession],
+    responses=error_responses(404),
+)
+async def get_recording_sessions(
+    session_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> list[RecordingSession]:
+    """List the recordings of a DNA session."""
+    _require_av_recording()
+    await _require_dna_session(storage, session_id)
+    return await storage.get_recording_sessions_for_session(session_id)
+
+
+@app.get(
+    "/recordings/{recording_id}",
+    tags=["Recording"],
+    summary="Get a recording",
+    description=(
+        "One recording session with its state, tracks and the log of "
+        "in-review changes made while it was recording."
+    ),
+    response_model=RecordingSession,
+    responses=error_responses(404),
+)
+async def get_recording_session(
+    recording_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> RecordingSession:
+    """Get a recording session by ID."""
+    _require_av_recording()
+    return await _require_recording(storage, recording_id)
+
+
+@app.post(
+    "/recordings/{recording_id}/stop",
+    tags=["Recording"],
+    summary="Stop a recording",
+    description=(
+        "Stop a recording session. It then waits for its media; if the media "
+        "has already arrived it is cut into clips in the background. Returns "
+        "409 if it has already been stopped. Broadcasts "
+        "recording.status_changed."
+    ),
+    response_model=RecordingSession,
+    responses=error_responses(404, 409),
+)
+async def stop_recording_session(
+    recording_id: str,
+    storage: StorageProviderDep,
+    prodtrack: ProdtrackProviderDep,
+    background: BackgroundTasks,
+    _: CurrentUserDep,
+    request: Optional[StopRecordingSessionRequest] = None,
+) -> RecordingSession:
+    """Stop a recording session."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    try:
+        stopped = await stop_recording(
+            storage, recording, request.occurred_at if request else None
+        )
+    except RecordingConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    background.add_task(cut_when_ready, storage, prodtrack, recording_id)
+    return stopped
+
+
+async def _recording_root_for(storage: StorageProviderBase, user_email: str) -> Path:
+    """Folder the recordings a user starts are kept under.
+
+    Their chosen location when they have one and the deployment still allows
+    it; otherwise the deployment's default, so a setting that has since
+    become invalid never loses a recording.
+    """
+    try:
+        settings = await storage.get_user_settings(user_email)
+        return resolve_recording_folder(settings.recording_folder if settings else "")
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "Ignoring the recording location of %s; using the default", user_email
+        )
+        return recording_root()
+
+
+def _project_label(prodtrack: ProdtrackProviderBase, project_id: str) -> str:
+    """Project name for the recording's folder; its ID if the name is unknown."""
+    try:
+        project = prodtrack.get_entity("project", project_id, resolve_links=False)
+    except Exception:
+        return project_id
+    return getattr(project, "name", None) or project_id
+
+
+@app.put(
+    "/recordings/{recording_id}/media/{part_index}",
+    tags=["Recording"],
+    summary="Upload a recording's media",
+    description=(
+        "Upload one media file of a recording as the raw request body (not "
+        "multipart), so large files stream straight to disk. A recording "
+        "delivered whole is part 0 with `final=true`. Sending a part index "
+        "again replaces that file, so a failed upload can be retried. Once a "
+        "stopped recording has its final part it is cut into one clip per "
+        "visit to a version, in the background; watch "
+        "recording.status_changed or poll the recording for `ready`. Returns "
+        "409 once cutting has begun and 422 if the body is empty or not "
+        "media."
+    ),
+    response_model=RecordingSession,
+    responses=error_responses(404, 409, 422),
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "description": "The media file.",
+            "content": {
+                "application/octet-stream": {
+                    "schema": {"type": "string", "format": "binary"}
+                }
+            },
+        }
+    },
+)
+async def upload_recording_media(
+    recording_id: str,
+    request: Request,
+    storage: StorageProviderDep,
+    prodtrack: ProdtrackProviderDep,
+    background: BackgroundTasks,
+    _: CurrentUserDep,
+    part_index: int = PathParam(
+        ge=0, le=9999, description="Position of the file within the recording"
+    ),
+    start: float = Query(
+        default=0.0,
+        ge=0,
+        description="Seconds from the start of the recording to the file's "
+        "first frame",
+    ),
+    final: bool = Query(
+        default=True, description="Whether this is the last media of the recording"
+    ),
+    track_id: Optional[list[str]] = Query(
+        default=None,
+        description="Track the file carries; repeat for several. Omit when "
+        "the file carries every track of the recording.",
+    ),
+    filename: Optional[str] = Query(
+        default=None,
+        max_length=255,
+        description="The sender's name for the file. Only its extension is "
+        "used, to pick the stored format (default `mp4`).",
+    ),
+) -> RecordingSession:
+    """Store one media file of a recording."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    dna_session = await _require_dna_session(storage, recording.session_id)
+    project_label = dna_session.project_id
+    root: Optional[Path] = None
+    if not recording.folder:
+        project_label = await asyncio.to_thread(
+            _project_label, prodtrack, dna_session.project_id
+        )
+        root = await _recording_root_for(storage, recording.started_by)
+    try:
+        updated = await store_media(
+            storage,
+            recording,
+            dna_session,
+            project_label,
+            request.stream(),
+            root=root,
+            index=part_index,
+            start=start,
+            final=final,
+            track_ids=track_id,
+            filename=filename,
+        )
+    except RecordingConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except (MediaRejectedError, ValueError) as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    background.add_task(cut_when_ready, storage, prodtrack, recording_id)
+    return updated
+
+
+@app.post(
+    "/recordings/{recording_id}/events",
+    tags=["Recording"],
+    summary="Add earlier in-review changes to a recording",
+    description=(
+        "Add in-review changes that happened earlier to a recording's log, "
+        "for a sender that could not report them live with `PUT "
+        "/sessions/{session_id}/in-review`. Only the log changes: the "
+        "session's current in-review version is not touched and nothing is "
+        "broadcast. Returns 409 once cutting has begun."
+    ),
+    response_model=RecordingSession,
+    responses=error_responses(404, 409),
+)
+async def add_recording_events(
+    recording_id: str,
+    request: RecordedInReviewChangesRequest,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> RecordingSession:
+    """Add past in-review changes to a recording's log."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    try:
+        return await log_recorded_changes(storage, recording, request.events)
+    except RecordingConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@app.post(
+    "/recordings/{recording_id}/segment",
+    tags=["Recording"],
+    summary="Retry cutting a failed recording",
+    description=(
+        "Cut a recording into clips again after a cut that failed, once "
+        "whatever caused the failure is fixed. Runs in the background; watch "
+        "recording.status_changed or poll the recording. Returns 409 unless "
+        "the recording is `failed` and has media."
+    ),
+    response_model=RecordingSession,
+    status_code=202,
+    responses=error_responses(404, 409),
+)
+async def retry_recording_segmentation(
+    recording_id: str,
+    storage: StorageProviderDep,
+    prodtrack: ProdtrackProviderDep,
+    background: BackgroundTasks,
+    _: CurrentUserDep,
+) -> RecordingSession:
+    """Retry cutting a failed recording."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    if not can_retry_cut(recording):
+        raise HTTPException(
+            status_code=409,
+            detail="Only a failed recording that has media can be cut again",
+        )
+    background.add_task(cut_when_ready, storage, prodtrack, recording_id)
+    return recording
+
+
+@app.get(
+    "/playlists/{playlist_id}/recordings",
+    tags=["Recording"],
+    summary="List a playlist's recording clips",
+    description=(
+        "Recording clips of each version on the playlist that has any, with "
+        "whether each has been published. Versions with no clips are left "
+        "out. Clients use this to offer recordings when publishing."
+    ),
+    response_model=list[VersionRecordingClips],
+    responses=error_responses(404),
+)
+async def get_playlist_recording_clips(
+    playlist_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+) -> list[VersionRecordingClips]:
+    """List the recording clips of a playlist's versions."""
+    _require_av_recording()
+    return await list_playlist_clips(storage, playlist_id)
+
+
+@app.get(
+    "/recordings/{recording_id}/clips/{version_id}/{clip_index}/thumbnail",
+    tags=["Recording"],
+    summary="Get a recording clip's thumbnail",
+    description=(
+        "A JPEG of the middle frame of a clip, 320 pixels wide. It is made "
+        "the first time it is asked for and kept beside the clip. Returns "
+        "404 if there is no such clip or its file is gone, and 503 if the "
+        "frame cannot be read, for example because ffmpeg is not installed."
+    ),
+    response_class=FileResponse,
+    responses=error_responses(404, 503),
+)
+async def get_recording_clip_thumbnail(
+    recording_id: str,
+    storage: StorageProviderDep,
+    _: CurrentUserDep,
+    version_id: str = PathParam(description="Reviewed version the clip shows"),
+    clip_index: int = PathParam(
+        ge=1, description="Which visit to the version within the recording, from 1"
+    ),
+) -> FileResponse:
+    """Return the thumbnail of one recording clip."""
+    _require_av_recording()
+    recording = await _require_recording(storage, recording_id)
+    try:
+        path = await clip_thumbnail(recording, version_id, clip_index)
+    except ClipNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except FfmpegError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    return FileResponse(
+        path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
+@app.post(
+    "/playlists/{playlist_id}/publish-recording",
+    tags=["Publishing", "Recording"],
+    summary="Publish a version's recording clips",
+    description=(
+        "Upload each unpublished recording clip of a version to the "
+        "production tracking system as a version of its own, and add it to "
+        "the recordings of the version's transcript row. The clip versions "
+        "are not linked to the shot or to the reviewed version; the row "
+        "carries that link. If the version's transcript has not been "
+        "published, a row with an empty body is created for the clips. Clips "
+        "already published are skipped, so repeating the request is safe. "
+        "Returns 422 when the version has no clips. The request lasts as "
+        "long as the uploads take."
+    ),
+    response_model=PublishRecordingResponse,
+    responses=error_responses(404, 422, 501, 502),
+)
+async def publish_recording(
+    playlist_id: str,
+    request: PublishRecordingRequest,
+    storage: StorageProviderDep,
+    prodtrack: ProdtrackProviderDep,
+    current_user: CurrentUserDep,
+) -> PublishRecordingResponse:
+    """Publish one version's recording clips."""
+    _require_av_recording()
+    try:
+        return await publish_version_recording(
+            storage, prodtrack, playlist_id, request.version_id, current_user
+        )
+    except NothingToPublishError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except NotImplementedError as e:
+        raise HTTPException(status_code=501, detail=str(e)) from e
+    except RecordingPublishError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+
+# -----------------------------------------------------------------------------
 # User Settings endpoints
 # -----------------------------------------------------------------------------
 
@@ -2385,6 +3019,7 @@ def _user_settings_to_response(settings: UserSettings) -> UserSettingsResponse:
         prodtrack_page_type=settings.prodtrack_page_type,
         transcription_language=settings.transcription_language,
         meeting_mode=settings.meeting_mode,
+        recording_folder=settings.recording_folder,
         updated_at=settings.updated_at,
         created_at=settings.created_at,
     )
@@ -2441,9 +3076,12 @@ async def get_user_settings(
     "/users/{user_email}/settings",
     tags=["User Settings"],
     summary="Create or update user settings",
-    description="Create or update settings for a user.",
+    description=(
+        "Create or update settings for a user. Returns 422 if "
+        "`recording_folder` is a location this deployment does not allow."
+    ),
     response_model=UserSettingsResponse,
-    responses=error_responses(403),
+    responses=error_responses(403, 422),
 )
 async def upsert_user_settings(
     user_email: str,
@@ -2454,6 +3092,12 @@ async def upsert_user_settings(
     """Create or update user settings."""
     if not emails_match(user_email, current_user):
         raise HTTPException(status_code=403, detail="Forbidden")
+    if data.recording_folder:
+        try:
+            resolve_recording_folder(data.recording_folder)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        data.recording_folder = data.recording_folder.strip()
     updated = await provider.upsert_user_settings(user_email, data)
     return _user_settings_to_response(updated)
 
@@ -3292,6 +3936,8 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
                 # sample after it.
                 if 0 < len(chunk) <= _IN_ROOM_MAX_CHUNK_BYTES and len(chunk) % 4 == 0:
                     recording.stream.feed(chunk)
+                    # Also the sound of a recording that asked for it.
+                    live_audio.feed(session_id, chunk)
                 continue
             text = message.get("text")
             if text is None:
@@ -3314,6 +3960,90 @@ async def in_room_audio_ingest(websocket: WebSocket, session_id: str):
         pass
     finally:
         await recordings.detach(recording, websocket, stopped)
+        try:
+            await websocket.close(code=1000)
+        except Exception:
+            pass
+
+
+@app.websocket("/ws/sessions/{session_id}/recorder")
+async def recorder_control(websocket: WebSocket, session_id: str):
+    """WebSocket a sender holds open so DNA can start and stop its recording.
+
+    For a sender that makes recordings on the review machine, such as the RV
+    package, when the person running the recording is somewhere else.
+    Protocol:
+
+    1. Connect with the bearer-equivalent ``token`` query parameter, and
+       optionally ``source`` (e.g. ``rv``). The server sends
+       ``{"type": "ready"}``. The session now has a recorder, and
+       ``recording.recorder_changed`` is broadcast on ``/ws``.
+    2. The server sends ``{"type": "start" | "stop", "request_id": "...",
+       "requested_by": "<email>"}`` when someone asks for it. A stop that is
+       a pause carries ``"reason": "pause"``, and the start after it
+       ``"reason": "resume"``; both are otherwise an ordinary stop and start.
+       A start carries ``"audio": "recorder"`` or ``"live"``. For ``live``,
+       record only the picture and create the recording with
+       ``"live_audio": true``: DNA supplies the sound.
+    3. Answer with ``{"type": "result", "request_id": "...", "ok": true}``, or
+       ``"ok": false`` with an ``"error"`` to show the person who asked.
+       Start and stop the recording through the usual recording routes.
+
+    At any time the sender may report what it is doing with ``{"type":
+    "status", "phase": "idle" | "starting" | "recording" | "saving" |
+    "uploading", "progress": <0-100 while uploading>, "microphone": "<words
+    to show>"}``. It is passed on in ``recording.recorder_changed``.
+
+    A session has one recorder. When another connects, this one is sent
+    ``{"type": "replaced"}`` and closed. ``{"type": "ping"}`` is answered
+    with ``pong``.
+
+    Gated by ``DNA_ENABLE_AV_RECORDING``.
+    """
+    if not av_recording_enabled():
+        await websocket.close(code=1008, reason="recording disabled")
+        return
+    user_email = _authenticate_ws_token(websocket.query_params.get("token"))
+    if user_email is None:
+        await websocket.close(code=1008, reason="unauthorized")
+        return
+    storage = get_storage_provider_cached()
+    if await storage.get_session(session_id) is None:
+        await websocket.close(code=1008, reason="session not found")
+        return
+
+    await websocket.accept()
+    registry = get_recorder_registry()
+    source = (websocket.query_params.get("source") or "").strip()[:40] or None
+    recorder = await registry.connect(session_id, websocket, user_email, source)
+    try:
+        await websocket.send_json({"type": "ready"})
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+            text = message.get("text")
+            if text is None:
+                continue
+            try:
+                control = json.loads(text)
+            except ValueError:
+                continue
+            if not isinstance(control, dict):
+                continue
+            if control.get("type") == "result":
+                registry.resolve(recorder, control)
+            elif control.get("type") == "status":
+                await registry.update_status(recorder, control)
+            elif control.get("type") == "ping":
+                await send_to_client(
+                    websocket, {"type": "pong", "ts": control.get("ts")}
+                )
+    except (WebSocketDisconnect, RuntimeError):
+        # RuntimeError: receive() after the socket was closed elsewhere.
+        pass
+    finally:
+        await registry.disconnect(recorder)
         try:
             await websocket.close(code=1000)
         except Exception:

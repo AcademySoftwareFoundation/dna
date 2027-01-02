@@ -15,7 +15,7 @@ const SessionTabsDemo = lazy(() => import('./SessionTabsDemo'));
  * A session's header, live: the app's playlist tabs and + Add playlist
  * menu, over the active playlist's versions. Walks through opening another
  * playlist, moving in review to it, pinning it, and adding a playlist. Used
- * in docs/guides/12-sessions.mdx.
+ * in docs/guides/13-sessions.mdx.
  */
 export default function LiveSessionTabsDemo({caption}: {caption?: ReactNode}): ReactNode {
   const placeholder = <div className={styles.placeholder} />;

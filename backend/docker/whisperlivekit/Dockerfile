@@ -34,7 +34,13 @@ ENV LD_LIBRARY_PATH=/usr/local/lib/python3.12/site-packages/nvidia/cublas/lib:/u
 # speaker labelling backend needs.
 ARG WHISPERLIVEKIT_VERSION=0.2.28
 ARG WHISPERLIVEKIT_EXTRAS=diarization-sortformer
+# NeMo is pinned because WhisperLiveKit does not pin it: NeMo 3.1.0 changed
+# the streaming speaker labelling in a way WhisperLiveKit 0.2.28 fails on
+# ("no attribute 'spkcache_compressed'"), a second into every recording.
+# Raise the two versions together.
+ARG NEMO_VERSION=3.0.0
 RUN pip freeze | grep -E "^(torch|torchaudio)==" > /tmp/torch-constraint.txt \
+    && echo "nemo-toolkit==${NEMO_VERSION}" >> /tmp/torch-constraint.txt \
     && pip install --no-cache-dir -c /tmp/torch-constraint.txt \
         --extra-index-url "${TORCH_INDEX}" \
         "whisperlivekit[${WHISPERLIVEKIT_EXTRAS}]==${WHISPERLIVEKIT_VERSION}"

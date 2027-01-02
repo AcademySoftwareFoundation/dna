@@ -12,7 +12,7 @@ const AiPromptDemo = lazy(() => import('./AiPromptDemo'));
 /**
  * The Settings AI tab's Note Generation section, with the backend's real
  * default prompt (plugins/default-note-prompt.ts) in a read-only box to
- * scroll through. Used in docs/guides/6-ai.mdx.
+ * scroll through. Used in docs/guides/7-ai.mdx.
  */
 export default function LiveAiPromptDemo({caption}: {caption?: ReactNode}): ReactNode {
   const placeholder = <div className={styles.placeholder} />;

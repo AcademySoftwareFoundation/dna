@@ -7,7 +7,11 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'jsdom',
-    env: { VITE_NOMENCLATURE: '', VITE_FEATURE_SESSIONS: '' },
+    env: {
+      VITE_NOMENCLATURE: '',
+      VITE_FEATURE_SESSIONS: '',
+      VITE_FEATURE_RECORDING: '',
+    },
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
     coverage: {

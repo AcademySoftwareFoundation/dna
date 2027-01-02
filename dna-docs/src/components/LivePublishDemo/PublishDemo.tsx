@@ -9,6 +9,7 @@ import {useAccent} from '@site/src/accent';
 import {ACCENTS} from '@dna-app/styles/theme';
 import {thumbnailFor} from '../LiveLoginDemo/appMocks/playlists';
 import {TRANSCRIPTS} from '../LiveInReviewDemo/transcripts';
+import {ANNOTATIONS} from '../LiveUiDemo/annotations';
 import {NOTE_TO, artistFor} from '../LiveUiDemo/data';
 import {Guide, type GuideStep} from '../LiveUiDemo/Guide';
 import * as I from '../LiveUiDemo/icons';
@@ -39,6 +40,14 @@ const NOTE_LINES = [
   `Lose the spec on the jacket, should read as worn leather, not wet. Match the jacket in ${MENTIONED_SHOT}.`,
 ];
 
+/** The version's recording clips: it came into review twice in the review. */
+const CLIPS = [
+  {name: `${VERSION_NAME}_recording_clip01`, length: '0:24', playhead: 0.3},
+  {name: `${VERSION_NAME}_recording_clip02`, length: '0:19', playhead: 0.7},
+];
+
+const CLIPS_LENGTH = '0:43';
+
 /** The project's version statuses, and the version's current one. */
 const STATUSES = ['Approved', 'Viewed', 'Pending Review', 'Final'];
 const CURRENT_STATUS = 'Approved';
@@ -58,7 +67,7 @@ const FADE_MS = 400;
 export type PublishDemoMode = 'publish' | 'qc';
 
 /** The checkboxes the publish walkthrough visits, in order: each off, then on. */
-const BOXES = ['status', 'note', 'transcript'] as const;
+const BOXES = ['status', 'note', 'transcript', 'recording'] as const;
 type Box = (typeof BOXES)[number];
 
 type Phase = 'boxes' | 'openQc' | 'fix' | 'apply' | 'publish' | 'done';
@@ -83,6 +92,7 @@ export default function PublishDemo({mode = 'publish'}: {mode?: PublishDemoMode}
   const [statusChecked, setStatusChecked] = useState(true);
   const [noteChecked, setNoteChecked] = useState(true);
   const [transcriptChecked, setTranscriptChecked] = useState(true);
+  const [recordingChecked, setRecordingChecked] = useState(true);
   const [transcriptShown, setTranscriptShown] = useState(false);
   const [phase, setPhase] = useState<Phase>(firstPhase(mode));
   /** In 'boxes': two steps per checkbox, off (even) then on (odd). */
@@ -98,9 +108,13 @@ export default function PublishDemo({mode = 'publish'}: {mode?: PublishDemoMode}
 
   // A checkbox change moves the guide on when it is the one being asked for.
   const toggleBox = (box: Box, checked: boolean) => {
-    (box === 'status' ? setStatusChecked : box === 'note' ? setNoteChecked : setTranscriptChecked)(
-      checked,
-    );
+    (box === 'status'
+      ? setStatusChecked
+      : box === 'note'
+        ? setNoteChecked
+        : box === 'transcript'
+          ? setTranscriptChecked
+          : setRecordingChecked)(checked);
     if (phase !== 'boxes' || BOXES[boxStep >> 1] !== box || checked !== (boxStep % 2 === 1)) return;
     if (boxStep + 1 < BOXES.length * 2) setBoxStep(boxStep + 1);
     else setPhase('publish');
@@ -133,6 +147,7 @@ export default function PublishDemo({mode = 'publish'}: {mode?: PublishDemoMode}
             setStatusChecked(true);
             setNoteChecked(true);
             setTranscriptChecked(true);
+            setRecordingChecked(true);
             setTranscriptShown(false);
             setPhase(firstPhase(mode));
             setBoxStep(0);
@@ -146,6 +161,8 @@ export default function PublishDemo({mode = 'publish'}: {mode?: PublishDemoMode}
   const statusBoxRef = useRef<HTMLButtonElement>(null);
   const noteBoxRef = useRef<HTMLButtonElement>(null);
   const transcriptBoxRef = useRef<HTMLButtonElement>(null);
+  const recordingBoxRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLButtonElement>(null);
   const fixRef = useRef<HTMLButtonElement>(null);
   const applyRef = useRef<HTMLButtonElement>(null);
@@ -156,7 +173,19 @@ export default function PublishDemo({mode = 'publish'}: {mode?: PublishDemoMode}
     const at = (el: Element | null, title: string, sides: GuideStep['sides']) =>
       el ? {target: el, title, sides} : null;
     const box = BOXES[boxStep >> 1];
-    const boxRef = box === 'status' ? statusBoxRef : box === 'note' ? noteBoxRef : transcriptBoxRef;
+    const boxRef =
+      box === 'status'
+        ? statusBoxRef
+        : box === 'note'
+          ? noteBoxRef
+          : box === 'transcript'
+            ? transcriptBoxRef
+            : recordingBoxRef;
+    // The recording is the card's last row: bring it into the dialog's view
+    // (not the page's) before the guide points at it.
+    if (phase === 'boxes' && box === 'recording' && bodyRef.current) {
+      bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+    }
     setStep(
       phase === 'boxes'
         ? // Above, not beside: to the right it would cover the row's label.
@@ -192,7 +221,7 @@ export default function PublishDemo({mode = 'publish'}: {mode?: PublishDemoMode}
           </div>
 
           {/* ---------- One version's card ---------- */}
-          <div className={styles.body}>
+          <div ref={bodyRef} className={styles.body}>
             <div className={styles.card}>
               <div className={styles.cardHeader}>
                 <div className={styles.thumb}>
@@ -352,6 +381,54 @@ export default function PublishDemo({mode = 'publish'}: {mode?: PublishDemoMode}
                     })}
                   </div>
                 )}
+
+                {/* Recording: the version's clips from the review */}
+                <div className={styles.row}>
+                  <Checkbox
+                    ref={recordingBoxRef}
+                    aria-label="Include recording"
+                    checked={recordingChecked}
+                    onCheckedChange={(c) => toggleBox('recording', c === true)}
+                  />
+                  <span className={styles.rowLabel}>Recording</span>
+                  <span className={styles.hint}>
+                    {CLIPS.length} clips, {CLIPS_LENGTH}
+                  </span>
+                </div>
+                <ul
+                  className={clsx(styles.clips, !recordingChecked && styles.excluded)}
+                  aria-label="Recording clips">
+                  {CLIPS.map((clip, index) => (
+                    <li key={clip.name} className={styles.clip} title={clip.name}>
+                      {/* A frame of the recording: RV's window, with what
+                          was drawn on the picture. */}
+                      <span className={styles.clipFrame}>
+                        <span className={styles.clipMenuBar}>
+                          <b>RV</b>
+                          <i />
+                          <i />
+                          <i />
+                          <i />
+                          <em>DNA ● REC</em>
+                        </span>
+                        <span className={styles.clipViewer}>
+                          <img src={`${siteBase}${thumbnailFor(VERSION_NAME)}`} alt="" />
+                          <svg
+                            className={styles.clipAnnotation}
+                            viewBox="0 0 100 56"
+                            preserveAspectRatio="none"
+                            aria-hidden="true">
+                            {ANNOTATIONS[index % ANNOTATIONS.length]}
+                          </svg>
+                        </span>
+                        <span className={styles.clipTimeline}>
+                          <span style={{width: `${clip.playhead * 100}%`}} />
+                        </span>
+                        <span className={styles.clipLength}>{clip.length}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </div>
           </div>

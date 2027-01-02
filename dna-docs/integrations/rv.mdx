@@ -6,7 +6,7 @@ title: RV Integration
 
 import LiveRvSyncDemo from '@site/src/components/LiveRvSyncDemo';
 
-How to install the DNA package for RV, switch it on for your studio, and tell it where to find version IDs. For the day-to-day steps once it is installed, see the [RV Integration user guide](/docs/7-rv-integration).
+How to install the DNA package for RV, switch it on for your studio, and tell it where to find version IDs. For the day-to-day steps once it is installed, see the [RV Integration user guide](/docs/8-rv-integration).
 
 The package tells DNA which version is on screen in RV, so the version [in review](/docs/4-in-reivew) changes as a reviewer steps through the playlist. It works with both RV and OpenRV.
 
@@ -19,7 +19,7 @@ The version in review belongs to a DNA [session](/docs/sessions). RV drives the 
 - RV or OpenRV built with Qt 6 and PySide6. The package has been tested with RV 2025.1.0, RV 2026.0.1 and OpenRV 4.0.2.
 - Version 0.3 or later of the package. Earlier versions use a request DNA no longer acts on, so the version in review does not move.
 - The address of your studio's DNA web app, for example `https://dna.example.com`.
-- **Enable In Review** switched on in DNA's [settings](/docs/10-settings). It is already on if you use transcription.
+- **Enable In Review** switched on in DNA's [settings](/docs/11-settings). It is already on if you use transcription.
 
 ## Installing the Package
 
@@ -42,7 +42,7 @@ On Linux or Windows, run `make package` to build the `.rvpkg` file into `dist/`,
 The package is optional, so RV installs it switched off. Open **RV > Preferences > Packages**, tick **Load** next to **DNA**, then restart RV.
 
 <Figure
-  src="img/7-rv-integration/rv-packages.png"
+  src="img/8-rv-integration/rv-packages.png"
   alt="RV's Preferences window on the Packages tab, with Installed and Load both ticked for the DNA package."
   caption="The DNA package in RV's Packages preferences, with Load ticked."
 />

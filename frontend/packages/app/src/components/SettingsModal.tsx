@@ -33,7 +33,8 @@ import {
 import type { HotkeyAction } from '../hotkeys/hotkeysConfig';
 import { apiHandler } from '../api';
 import { NoteQCTab } from './NoteQCTab';
-import { useTranscriptionCapabilities } from '../hooks';
+import { useRecordingConfig, useTranscriptionCapabilities } from '../hooks';
+import { RecordingSettingsTab } from './RecordingSettingsTab';
 import { useHotkeyConfig } from '../hotkeys';
 import { useThemeMode, useFeatureFlags } from '../contexts';
 import { ACCENTS, ACCENT_NAMES } from '../styles';
@@ -433,9 +434,14 @@ interface GeneralTabProps {
   onSyncProdtrackTabOnVersionChange: (checked: boolean) => void;
   onProdtrackPageTypeChange: (value: 'version' | 'entity') => void;
   onSettingsReset: () => void;
+  /** Saved meeting type; '' follows the deployment default. */
+  meetingMode: MeetingMode | '';
+  onMeetingModeChange: (value: MeetingMode | '') => void;
 }
 
 function GeneralTab({
+  meetingMode,
+  onMeetingModeChange,
   isLoading,
   syncProdtrackTabOnVersionChange,
   prodtrackPageType,
@@ -458,6 +464,11 @@ function GeneralTab({
     sessionsLocked,
     sessionsLockReason,
   } = useFeatureFlags();
+  // The choice only appears on deployments that offer In-Room; everywhere
+  // else there is nothing to choose. Until the user picks one, the
+  // deployment default is shown selected.
+  const { data: capabilities } = useTranscriptionCapabilities();
+  const resolvedMode = resolveMeetingMode(meetingMode, capabilities);
 
   if (isLoading) {
     return (
@@ -506,6 +517,42 @@ function GeneralTab({
           </SwatchRow>
         </AppearanceRow>
       </Section>
+
+      {resolvedMode.inRoomAvailable && (
+        <Section>
+          <SectionTitle>Meeting Type</SectionTitle>
+          <AppearanceRow style={{ gap: 24 }}>
+            <KeybindingLabel>
+              <KeybindingName>Meeting Type</KeybindingName>
+              <KeybindingDesc>
+                Video Conference sends a bot to your call to transcribe it.
+                In-Room is for everyone in the same room: it transcribes a
+                microphone, and is the meeting type that can be recorded.
+              </KeybindingDesc>
+            </KeybindingLabel>
+            <Select.Root
+              value={resolvedMode.mode}
+              onValueChange={(v) => onMeetingModeChange(v as MeetingMode)}
+              disabled={isPending}
+            >
+              {/* Fixed width so the description doesn't reflow as the
+                  selected label changes length. */}
+              <Select.Trigger
+                aria-label="Meeting Type"
+                style={{ width: 170, flexShrink: 0 }}
+              />
+              <Select.Content>
+                <Select.Item value="video_conference">
+                  {MEETING_MODE_LABELS.video_conference}
+                </Select.Item>
+                <Select.Item value="in_room">
+                  {MEETING_MODE_LABELS.in_room}
+                </Select.Item>
+              </Select.Content>
+            </Select.Root>
+          </AppearanceRow>
+        </Section>
+      )}
 
       <Section>
         <SectionTitle>In Review</SectionTitle>
@@ -738,20 +785,15 @@ function KeybindingsTab({
 interface TranscriptionTabProps {
   isLoading: boolean;
   language: string;
-  /** Saved meeting mode; '' follows the deployment default. */
-  meetingMode: MeetingMode | '';
   isPending: boolean;
   onLanguageChange: (value: string) => void;
-  onMeetingModeChange: (value: MeetingMode | '') => void;
 }
 
 function TranscriptionTab({
   isLoading,
   language,
-  meetingMode,
   isPending,
   onLanguageChange,
-  onMeetingModeChange,
 }: TranscriptionTabProps) {
   const {
     transcriptionEnabled,
@@ -770,12 +812,6 @@ function TranscriptionTab({
       staleTime: Infinity,
     });
   const languages = languageOptions?.languages ?? [];
-
-  // The control only appears on deployments that offer In-Room; everywhere
-  // else there is nothing to choose and this tab looks as it always has.
-  // Until the user picks a mode the deployment default is shown selected.
-  const { data: capabilities } = useTranscriptionCapabilities();
-  const resolvedMode = resolveMeetingMode(meetingMode, capabilities);
 
   if (isLoading) {
     return (
@@ -807,38 +843,6 @@ function TranscriptionTab({
           }
         />
       </FeatureEnableRow>
-
-      {resolvedMode.inRoomAvailable && (
-        <AppearanceRow style={{ gap: 24 }}>
-          <KeybindingLabel>
-            <KeybindingName>Meeting mode</KeybindingName>
-            <KeybindingDesc>
-              Video Conference sends a bot to your call. In-Room records a
-              microphone when everyone is in the same room.
-            </KeybindingDesc>
-          </KeybindingLabel>
-          <Select.Root
-            value={resolvedMode.mode}
-            onValueChange={(v) => onMeetingModeChange(v as MeetingMode)}
-            disabled={isPending || !transcriptionEnabled}
-          >
-            {/* Fixed width so the description doesn't reflow as the selected
-                label changes length. */}
-            <Select.Trigger
-              aria-label="Meeting mode"
-              style={{ width: 170, flexShrink: 0 }}
-            />
-            <Select.Content>
-              <Select.Item value="video_conference">
-                {MEETING_MODE_LABELS.video_conference}
-              </Select.Item>
-              <Select.Item value="in_room">
-                {MEETING_MODE_LABELS.in_room}
-              </Select.Item>
-            </Select.Content>
-          </Select.Root>
-        </AppearanceRow>
-      )}
 
       {/* Handed to the transcriber when a session starts, so a change applies
           to the next Start, not a live session. */}
@@ -1305,6 +1309,9 @@ export function SettingsModal({
   );
   const [meetingMode, setMeetingMode] = useState<MeetingMode | ''>('');
   const [isDirty, setIsDirty] = useState(false);
+  // Null when recording is off, which hides the Recording tab.
+  const { data: recordingConfig } = useRecordingConfig();
+  const { data: capabilities } = useTranscriptionCapabilities();
 
   const { getAllActions, getKeysForAction, setKeysForAction, resetToDefaults } =
     useHotkeyConfig();
@@ -1522,6 +1529,9 @@ export function SettingsModal({
             <StyledTabsTrigger value="transcription">
               Transcription
             </StyledTabsTrigger>
+            {recordingConfig && (
+              <StyledTabsTrigger value="recording">Recording</StyledTabsTrigger>
+            )}
             <StyledTabsTrigger value="ai">AI</StyledTabsTrigger>
           </StyledTabsList>
 
@@ -1548,6 +1558,8 @@ export function SettingsModal({
                 }
                 onProdtrackPageTypeChange={handleProdtrackPageTypeChange}
                 onSettingsReset={handleSettingsReset}
+                meetingMode={meetingMode}
+                onMeetingModeChange={handleMeetingModeChange}
               />
             </TabsContentWrapper>
           </Tabs.Content>
@@ -1586,13 +1598,35 @@ export function SettingsModal({
               <TranscriptionTab
                 isLoading={isLoading}
                 language={transcriptionLanguage}
-                meetingMode={meetingMode}
                 isPending={mutation.isPending}
                 onLanguageChange={handleTranscriptionLanguageChange}
-                onMeetingModeChange={handleMeetingModeChange}
               />
             </TabsContentWrapper>
           </Tabs.Content>
+
+          {recordingConfig && (
+            <Tabs.Content
+              value="recording"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                flex: 1,
+                minHeight: 0,
+                overflow: 'hidden',
+              }}
+            >
+              <TabsContentWrapper>
+                <RecordingSettingsTab
+                  userEmail={userEmail}
+                  config={recordingConfig}
+                  inRoom={
+                    resolveMeetingMode(meetingMode, capabilities).mode ===
+                    'in_room'
+                  }
+                />
+              </TabsContentWrapper>
+            </Tabs.Content>
+          )}
 
           <Tabs.Content
             value="ai"

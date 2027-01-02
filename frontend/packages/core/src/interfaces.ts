@@ -484,6 +484,8 @@ export interface UserSettings {
   transcription_language: string;
   /** Saved meeting mode; '' means follow the deployment default. */
   meeting_mode: MeetingMode | '';
+  /** Folder on the DNA server for this user's recordings; '' is the default. */
+  recording_folder?: string;
   updated_at: string;
   created_at: string;
 }
@@ -497,6 +499,7 @@ export interface UserSettingsUpdate {
   prodtrack_page_type?: 'version' | 'entity';
   transcription_language?: string;
   meeting_mode?: MeetingMode | '';
+  recording_folder?: string;
 }
 
 /** Production-specific glossary, keyed by ShotGrid project id. */
@@ -736,6 +739,123 @@ export interface PublishedTranscriptSummary {
   /** Row name in the tracking system, e.g. "transcript-7056-2026-08-12". */
   name: string;
   updated_at: string;
+}
+
+/** How this deployment keeps recordings (`GET /recording/config`). */
+export interface RecordingConfig {
+  /** Folder on the DNA server that recordings are kept under by default. */
+  root: string;
+  /** Whether a user may choose a location outside `root`. */
+  allow_any_path: boolean;
+}
+
+export type RecordingState =
+  | 'recording'
+  | 'awaiting_media'
+  | 'segmenting'
+  | 'ready'
+  | 'failed';
+
+/** One clip cut from a recording: a single visit to a version. */
+export interface RecordingSegment {
+  playlist_id?: string | null;
+  version_id: string;
+  clip_index: number;
+  start: number;
+  end: number;
+  name: string;
+  published_version_id?: string | null;
+  published_entity_id?: string | null;
+}
+
+/** One audio/video recording of a review, linked to a DNA session. */
+export interface RecordingSession {
+  _id: string;
+  session_id: string;
+  /** What sent the recording, e.g. "rv". */
+  source: string;
+  state: RecordingState;
+  t0: string;
+  started_by: string;
+  duration?: number | null;
+  segments: RecordingSegment[];
+  error?: string | null;
+}
+
+/** Payload of the `recording.status_changed` event. */
+/** Whether a sender, such as RV, is connected that DNA can ask to record. */
+export interface RecorderStatus {
+  connected: boolean;
+  /** Who the recorder is signed in as. */
+  user?: string | null;
+  /** What the recorder is, e.g. "rv". */
+  source?: string | null;
+  connected_at?: string | null;
+  /** Paused from DNA: the recording was ended, to be resumed as a new one. */
+  paused?: boolean;
+  /** What the recorder says it is doing. */
+  phase?: RecorderPhase | null;
+  /** Percent uploaded, while `uploading`. */
+  progress?: number | null;
+  /** What its microphone is doing, in words to show as they are. */
+  microphone?: string | null;
+}
+
+export type RecorderPhase =
+  | 'idle'
+  | 'starting'
+  | 'recording'
+  | 'saving'
+  | 'uploading';
+
+export type RecorderAction = 'start' | 'pause' | 'resume' | 'stop';
+
+/**
+ * Whose microphone a recording takes its sound from: the recorder's own
+ * (`recorder`, the computer running RV) or the audio DNA is being sent live
+ * for the session (`live`, a microphone picked in the web app).
+ */
+export type RecorderAudio = 'recorder' | 'live';
+
+export interface RecorderChangedEventPayload extends RecorderStatus {
+  session_id: string;
+}
+
+export interface RecordingStatusEventPayload {
+  recording_id: string;
+  session_id: string;
+  state: RecordingState;
+  error?: string | null;
+}
+
+/** A recording clip of a version, as listed for the publish dialog. */
+export interface RecordingClip {
+  recording_id: string;
+  /** Reviewed version the clip shows. */
+  version_id: string;
+  name: string;
+  clip_index: number;
+  duration: number;
+  published: boolean;
+  published_version_id?: string | null;
+}
+
+export interface VersionRecordingClips {
+  version_id: string;
+  clips: RecordingClip[];
+}
+
+export interface PublishRecordingParams {
+  playlistId: string;
+  request: { version_id: string };
+}
+
+export interface PublishRecordingResponse {
+  entity_id: string;
+  outcome: 'published' | 'skipped';
+  published_count: number;
+  skipped_count: number;
+  clip_version_ids: string[];
 }
 
 export type NoteQCSeverity = 'warning' | 'error';

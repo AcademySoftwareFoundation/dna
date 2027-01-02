@@ -17,3 +17,5 @@ class EventType(str, Enum):
     SESSION_IN_REVIEW_CHANGED = "session.in_review_changed"
     SEGMENT_UPDATED = "segment.updated"
     SPEAKERS_RENAMED = "speakers.renamed"
+    RECORDING_STATUS_CHANGED = "recording.status_changed"
+    RECORDING_RECORDER_CHANGED = "recording.recorder_changed"

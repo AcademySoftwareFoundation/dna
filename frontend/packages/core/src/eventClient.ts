@@ -5,7 +5,9 @@ export type EventType =
   | 'transcription.error'
   | 'session.in_review_changed'
   | 'segment.updated'
-  | 'speakers.renamed';
+  | 'speakers.renamed'
+  | 'recording.status_changed'
+  | 'recording.recorder_changed';
 
 export interface DNAEvent<T = unknown> {
   type: EventType;

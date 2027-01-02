@@ -705,3 +705,122 @@ class TestShotgridProviderTranscriptWithoutPlatform:
         payload = sg.create.call_args.args[1]
         assert "sg_platform" not in payload
         assert payload["sg_meeting_id"] == "dna-session-abc"
+
+
+class TestShotgridProviderRecordingClips:
+    """Recording clips become Versions linked only from the transcript row."""
+
+    @pytest.fixture
+    def mock_shotgun(self):
+        with mock.patch("dna.prodtrack_providers.shotgrid.Shotgun") as mock_sg:
+            yield mock_sg
+
+    @pytest.fixture
+    def sg(self, mock_shotgun):
+        return mock_shotgun.return_value
+
+    @pytest.fixture
+    def provider(self, mock_shotgun, sg):
+        with mock.patch.dict(
+            os.environ,
+            {
+                "SHOTGRID_URL": "https://test.shotgunstudio.com",
+                "SHOTGRID_SCRIPT_NAME": "test_script",
+                "SHOTGRID_API_KEY": "test_key",
+            },
+        ):
+            provider = ShotgridProvider(connect=True)
+        provider.sg = sg
+        return provider
+
+    def test_clip_version_has_no_link_to_a_shot_or_the_reviewed_version(
+        self, provider, sg
+    ):
+        sg.find_one.return_value = {"type": "HumanUser", "id": 17}
+        sg.create.return_value = {"type": "Version", "id": 9001}
+
+        version_id = provider.publish_recording_clip(
+            project_id="124",
+            name="mk020_0010_comp_v003_recording_2026-10-14_170000_clip01",
+            path="/recordings/clip01.mp4",
+            author_email="ada@example.com",
+        )
+
+        assert version_id == "9001"
+        entity_type, payload = sg.create.call_args.args
+        assert entity_type == "Version"
+        assert payload["code"] == (
+            "mk020_0010_comp_v003_recording_2026-10-14_170000_clip01"
+        )
+        assert payload["project"] == {"type": "Project", "id": 124}
+        assert payload["user"] == {"type": "HumanUser", "id": 17}
+        assert "entity" not in payload
+        assert not any("version" in key for key in payload)
+        sg.upload.assert_called_once_with(
+            "Version", 9001, "/recordings/clip01.mp4", field_name="sg_uploaded_movie"
+        )
+
+    def test_an_unknown_author_is_left_off(self, provider, sg):
+        sg.find_one.return_value = None
+        sg.create.return_value = {"type": "Version", "id": 9001}
+
+        provider.publish_recording_clip(
+            project_id="124", name="clip", path="/c.mp4", author_email="x@example.com"
+        )
+
+        assert "user" not in sg.create.call_args.args[1]
+
+    def test_no_author_means_no_user_lookup(self, provider, sg):
+        sg.create.return_value = {"type": "Version", "id": 9001}
+
+        provider.publish_recording_clip(project_id="124", name="clip", path="/c.mp4")
+
+        sg.find_one.assert_not_called()
+
+    def test_a_failed_upload_removes_the_empty_version(self, provider, sg):
+        sg.create.return_value = {"type": "Version", "id": 9001}
+        sg.upload.side_effect = RuntimeError("timeout")
+
+        with pytest.raises(RuntimeError, match="timeout"):
+            provider.publish_recording_clip(
+                project_id="124", name="clip", path="/c.mp4"
+            )
+
+        sg.delete.assert_called_once_with("Version", 9001)
+
+    def test_a_failed_cleanup_still_reports_the_upload_error(self, provider, sg):
+        sg.create.return_value = {"type": "Version", "id": 9001}
+        sg.upload.side_effect = RuntimeError("timeout")
+        sg.delete.side_effect = RuntimeError("also down")
+
+        with pytest.raises(RuntimeError, match="timeout"):
+            provider.publish_recording_clip(
+                project_id="124", name="clip", path="/c.mp4"
+            )
+
+    def test_link_adds_to_the_rows_recordings_without_replacing_them(
+        self, provider, sg
+    ):
+        provider.link_recording_clip(
+            entity_type="CustomEntity14", entity_id="312", clip_version_id="9001"
+        )
+
+        sg.update.assert_called_once_with(
+            "CustomEntity14",
+            312,
+            {"sg_versions": [{"type": "Version", "id": 9001}]},
+            multi_entity_update_modes={"sg_versions": "add"},
+        )
+
+    def test_not_connected(self, provider):
+        provider.sg = None
+        provider._sudo_connection = None
+
+        with pytest.raises(ValueError, match="Not connected"):
+            provider.publish_recording_clip(
+                project_id="124", name="clip", path="/c.mp4"
+            )
+        with pytest.raises(ValueError, match="Not connected"):
+            provider.link_recording_clip(
+                entity_type="CustomEntity14", entity_id="312", clip_version_id="1"
+            )

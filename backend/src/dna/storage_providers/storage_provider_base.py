@@ -15,6 +15,7 @@ if TYPE_CHECKING:
         PublishedTranscriptUpdate,
     )
     from dna.models.qc_check import NoteQCCheck, NoteQCCheckCreate, NoteQCCheckUpdate
+    from dna.models.recording_session import RecordingSession
     from dna.models.session import Session
     from dna.models.stored_segment import (
         SpeakerRename,
@@ -235,6 +236,46 @@ class StorageProviderBase:
         Upsert key is (playlist_id, version_id, meeting_id). A re-publish with a
         different body_hash overwrites the existing row rather than inserting.
         """
+        raise NotImplementedError()
+
+    async def create_recording_session(self, data: dict) -> "RecordingSession":
+        """Create a recording session from its initial fields."""
+        raise NotImplementedError()
+
+    async def get_recording_session(
+        self, recording_id: str
+    ) -> Optional["RecordingSession"]:
+        """Get a recording session by ID."""
+        raise NotImplementedError()
+
+    async def get_recording_sessions_for_session(
+        self, session_id: str, states: Optional[list[str]] = None
+    ) -> list["RecordingSession"]:
+        """Recording sessions of a DNA session, oldest first.
+
+        ``states`` limits the result to recordings in one of those states.
+        """
+        raise NotImplementedError()
+
+    async def update_recording_session(
+        self, recording_id: str, update_fields: dict
+    ) -> Optional["RecordingSession"]:
+        """Set fields on a recording session. Returns None if it is not found."""
+        raise NotImplementedError()
+
+    async def update_recording_sessions_in_state(
+        self, state: str, update_fields: dict
+    ) -> int:
+        """Set fields on every recording session in ``state``.
+
+        Returns how many were changed.
+        """
+        raise NotImplementedError()
+
+    async def append_recording_event(
+        self, recording_id: str, event: dict
+    ) -> Optional["RecordingSession"]:
+        """Append an event to a recording session's log, atomically."""
         raise NotImplementedError()
 
     async def get_qc_checks(self, user_email: str) -> list["NoteQCCheck"]:

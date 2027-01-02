@@ -43,6 +43,7 @@ TAG_GROUPS: list[dict[str, Any]] = [
             "Publishing",
             "Playlist Metadata",
             "Sessions",
+            "Recording",
             "Project Glossary",
             "Transcription",
             "Note QC",
@@ -90,6 +91,7 @@ PARAM_DESCRIPTIONS: dict[str, str] = {
     ),
     "attachment_id": "Attachment ID (UUID) returned by `POST /api/attachments`.",
     "check_id": "QC check ID returned when the check was created.",
+    "recording_id": "Recording session ID returned when the recording was started.",
     "platform": "Meeting platform the bot joined.",
     "meeting_id": (
         "Native meeting ID for the platform, e.g. the Google Meet code "
@@ -107,6 +109,8 @@ _ERROR_DESCRIPTIONS: dict[int, str] = {
     500: "Tracking system was updated but DNA bookkeeping failed; do not retry blindly",
     501: "Configured production tracking provider does not support this operation",
     502: "Production tracking provider rejected the update",
+    503: "A tool the operation depends on is missing or failed on the server",
+    504: "The recorder did not answer in time",
 }
 
 _UNAUTHORIZED_RESPONSE: dict[str, Any] = {

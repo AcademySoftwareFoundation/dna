@@ -13,7 +13,7 @@ const AiNoteDemo = lazy(() => import('./AiNoteDemo'));
 /**
  * The AI Assistant and Transcript tabs, live: a review transcript from the
  * prompt evals, and its reference note shown as the AI's suggestion. Used in
- * docs/guides/6-ai.mdx.
+ * docs/guides/7-ai.mdx.
  */
 export default function LiveAiNoteDemo({caption}: {caption?: ReactNode}): ReactNode {
   const placeholder = <div className={styles.placeholder} />;

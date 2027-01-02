@@ -46,3 +46,25 @@ class TestProdtrackProviderBaseTranscriptContract:
                 body="Speaker: updated",
                 meeting_date=date(2026, 4, 15),
             )
+
+
+class TestRecordingClipsNotImplemented:
+    def test_publish_recording_clip_raises_not_implemented(self):
+        from dna.prodtrack_providers.prodtrack_provider_base import (
+            ProdtrackProviderBase,
+        )
+
+        with pytest.raises(NotImplementedError):
+            ProdtrackProviderBase().publish_recording_clip(
+                project_id="1", name="clip", path="/c.mp4"
+            )
+
+    def test_link_recording_clip_raises_not_implemented(self):
+        from dna.prodtrack_providers.prodtrack_provider_base import (
+            ProdtrackProviderBase,
+        )
+
+        with pytest.raises(NotImplementedError):
+            ProdtrackProviderBase().link_recording_clip(
+                entity_type="CustomEntity01", entity_id="1", clip_version_id="2"
+            )

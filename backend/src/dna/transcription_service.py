@@ -6,6 +6,8 @@ from typing import Any
 
 from dna.audio_recordings import AudioRecordingManager
 from dna.events import EventPublisher, EventType, get_event_publisher
+from dna.in_review_history import split_by_in_review
+from dna.models.session import Session
 from dna.models.stored_segment import StoredSegmentCreate
 from dna.models.transcription import MeetingMode
 from dna.storage_providers.storage_provider_base import (
@@ -285,6 +287,7 @@ class TranscriptionService:
             pending=pending,
             ts=ts,
             session_id=dna_session.id,
+            in_review=dna_session,
             speaker_renames=getattr(dna_session, "speaker_renames", None),
         )
 
@@ -338,6 +341,7 @@ class TranscriptionService:
                 pending=pending,
                 ts=ts,
                 session_id=dna_session.id,
+                in_review=dna_session,
                 speaker_renames=getattr(dna_session, "speaker_renames", None),
             )
 
@@ -441,8 +445,15 @@ class TranscriptionService:
         ts: Any,
         session_id: str | None = None,
         speaker_renames: list[Any] | None = None,
+        in_review: Session | None = None,
     ) -> int:
         """Upsert confirmed segments and broadcast the flat transcript envelope.
+
+        ``playlist_id`` and ``version_id`` are what is in review now. Given
+        the session as ``in_review``, each confirmed segment is filed under
+        the version that was in review while it was spoken, which is an
+        earlier one when the review moved on before the segment arrived.
+        Those segments are broadcast in an envelope of their own.
 
         ``speaker_renames`` are the session's "apply to all" rules. Confirmed
         segments are renamed when stored; the frame speaker and pending
@@ -468,12 +479,18 @@ class TranscriptionService:
             ]
 
         stored = 0
+        # Confirmed segments by the (playlist, version) they are filed under.
+        current = (playlist_id, version_id)
+        filed: dict[tuple[str, str], list[dict[str, Any]]] = {current: []}
+
+        skipped: list[dict[str, Any]] = []
 
         for seg in confirmed:
             segment_id = seg.get("segment_id")
             absolute_start_time = seg.get("absolute_start_time")
             text = (seg.get("text") or "").strip()
             if not segment_id or not absolute_start_time or not text:
+                skipped.append(seg)
                 continue
 
             if resumed_at is not None:
@@ -487,65 +504,86 @@ class TranscriptionService:
                         else resumed_at.replace(tzinfo=timezone.utc)
                     )
                     if segment_time < resumed_at_aware:
+                        skipped.append(seg)
                         continue
                 except ValueError:
                     pass
 
-            segment_create = StoredSegmentCreate(
-                segment_id=segment_id,
-                text=text,
-                speaker=seg.get("speaker") or raw_speaker,
-                language=seg.get("language"),
-                start_time=seg.get("start_time"),
-                end_time=seg.get("end_time"),
-                completed=True,
-                absolute_start_time=absolute_start_time,
-                absolute_end_time=seg.get("absolute_end_time", ""),
-                vexa_updated_at=seg.get("updated_at"),
-            )
+            # One part filed under what is in review now, unless the session
+            # says otherwise: an earlier version for a segment that arrived
+            # after the review moved on, and a part for each version when it
+            # was spoken across a change.
+            parts: list[tuple[Any, dict[str, Any]]] = [(current, seg)]
+            if in_review is not None:
+                parts = split_by_in_review(in_review, seg)
 
-            try:
-                upsert_kwargs: dict[str, Any] = {}
-                if renames:
-                    upsert_kwargs["speaker_renames"] = speaker_renames
-                result = await self.storage_provider.upsert_segment(
-                    playlist_id=playlist_id,
-                    version_id=version_id,
-                    segment_id=segment_id,
-                    data=segment_create,
-                    **upsert_kwargs,
+            for spoken, part in parts:
+                seg_playlist_id, seg_version_id = (
+                    spoken if spoken[0] and spoken[1] else current
                 )
-                stored += 1
-            except Exception:
-                logger.exception("Failed to upsert segment %s", segment_id)
-                continue
+                filed.setdefault((seg_playlist_id, seg_version_id), []).append(part)
+                part_id = part["segment_id"]
 
-            # The segment carries a user edit, which the upsert preserved.
-            # Broadcast the edited values too, or this tick would put the
-            # transcriber's text back on every open client.
-            stored_segment = result[0] if isinstance(result, tuple) else None
-            edited_at = getattr(stored_segment, "edited_at", None)
-            if stored_segment is not None and isinstance(edited_at, datetime):
-                original = stored_segment.original
-                seg["original"] = original.model_dump() if original else None
-                seg["text"] = stored_segment.text
-                seg["speaker"] = stored_segment.speaker
-                seg["edited_at"] = edited_at.isoformat()
-                seg["edited_by"] = stored_segment.edited_by
+                segment_create = StoredSegmentCreate(
+                    segment_id=part_id,
+                    text=(part.get("text") or "").strip(),
+                    speaker=part.get("speaker") or raw_speaker,
+                    language=part.get("language"),
+                    start_time=part.get("start_time"),
+                    end_time=part.get("end_time"),
+                    completed=True,
+                    absolute_start_time=part["absolute_start_time"],
+                    absolute_end_time=part.get("absolute_end_time", ""),
+                    vexa_updated_at=part.get("updated_at"),
+                )
 
-        envelope: dict[str, Any] = {
-            "type": "transcript",
-            "speaker": speaker,
-            "confirmed": confirmed,
-            "pending": pending,
-            "playlist_id": playlist_id,
-            "version_id": version_id,
-            "ts": ts,
-        }
-        if session_id is not None:
-            envelope["session_id"] = session_id
+                try:
+                    upsert_kwargs: dict[str, Any] = {}
+                    if renames:
+                        upsert_kwargs["speaker_renames"] = speaker_renames
+                    result = await self.storage_provider.upsert_segment(
+                        playlist_id=seg_playlist_id,
+                        version_id=seg_version_id,
+                        segment_id=part_id,
+                        data=segment_create,
+                        **upsert_kwargs,
+                    )
+                    stored += 1
+                except Exception:
+                    logger.exception("Failed to upsert segment %s", part_id)
+                    continue
 
-        await self.event_publisher.ws_manager.broadcast(envelope)
+                # The segment carries a user edit, which the upsert preserved.
+                # Broadcast the edited values too, or this tick would put the
+                # transcriber's text back on every open client.
+                stored_segment = result[0] if isinstance(result, tuple) else None
+                edited_at = getattr(stored_segment, "edited_at", None)
+                if stored_segment is not None and isinstance(edited_at, datetime):
+                    original = stored_segment.original
+                    part["original"] = original.model_dump() if original else None
+                    part["text"] = stored_segment.text
+                    part["speaker"] = stored_segment.speaker
+                    part["edited_at"] = edited_at.isoformat()
+                    part["edited_by"] = stored_segment.edited_by
+
+        # Segments skipped above were never filed; they stay in the envelope
+        # for what is in review now, as they always have.
+        filed[current] = skipped + filed[current]
+        for (seg_playlist_id, seg_version_id), segments in filed.items():
+            is_current = (seg_playlist_id, seg_version_id) == current
+            envelope: dict[str, Any] = {
+                "type": "transcript",
+                "speaker": speaker,
+                "confirmed": segments,
+                # Text still being spoken belongs to what is in review now.
+                "pending": pending if is_current else [],
+                "playlist_id": seg_playlist_id,
+                "version_id": seg_version_id,
+                "ts": ts,
+            }
+            if session_id is not None:
+                envelope["session_id"] = session_id
+            await self.event_publisher.ws_manager.broadcast(envelope)
         return stored
 
     async def on_transcription_completed(self, payload: dict[str, Any]) -> None:

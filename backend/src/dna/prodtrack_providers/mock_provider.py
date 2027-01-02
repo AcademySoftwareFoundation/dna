@@ -691,3 +691,15 @@ class MockProdtrackProvider(ProdtrackProviderBase):
             "Transcript publishing requires a live ShotGrid connection. "
             "Set PRODTRACK_PROVIDER=shotgrid to use it."
         )
+
+    def publish_recording_clip(self, **_: object) -> str:
+        raise NotImplementedError(
+            "Recording publishing requires a live ShotGrid connection. "
+            "Set PRODTRACK_PROVIDER=shotgrid to use it."
+        )
+
+    def link_recording_clip(self, **_: object) -> None:
+        raise NotImplementedError(
+            "Recording publishing requires a live ShotGrid connection. "
+            "Set PRODTRACK_PROVIDER=shotgrid to use it."
+        )

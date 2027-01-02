@@ -24,7 +24,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 560px;
+  height: 680px;
   overflow: hidden;
   color: var(--c-text);
   background: var(--color-panel-solid);
@@ -295,6 +295,118 @@
   border-top: 1px solid var(--c-border-subtle);
 }
 
+/* The app's recording row: ClipStrip and ClipThumbnail. */
+.clips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -6px 0 0;
+  padding: 0 0 0 24px;
+  list-style: none;
+}
+
+.clip {
+  width: 112px;
+}
+
+.clipFrame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #121212;
+  border-radius: 4px;
+}
+
+/* RV's menu bar, at thumbnail size: its name, a few menus as dashes, and
+   the DNA menu saying it is recording. */
+.clipMenuBar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  height: 7px;
+  padding: 0 3px;
+  font-size: 4px;
+  line-height: 7px;
+  color: #d6d6d6;
+  background: #2b2b2b;
+}
+
+.clipMenuBar b {
+  margin-right: 1px;
+  color: #fff;
+}
+
+.clipMenuBar i {
+  width: 7px;
+  height: 1.5px;
+  background: #777;
+  border-radius: 1px;
+}
+
+.clipMenuBar em {
+  margin-left: 1px;
+  font-style: normal;
+  color: #ff5a52;
+  white-space: nowrap;
+}
+
+/* The viewer: the picture, with RV's dark surround at the sides. */
+.clipViewer {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 2px 6px;
+}
+
+.clipViewer img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Drawn over the picture in RV's annotation red. */
+.clipAnnotation {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #ff3b30;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* RV's timeline, played part way. */
+.clipTimeline {
+  flex-shrink: 0;
+  height: 4px;
+  background: #2b2b2b;
+}
+
+.clipTimeline span {
+  display: block;
+  height: 100%;
+  background: #6f8fd8;
+}
+
+.clipLength {
+  position: absolute;
+  right: 3px;
+  bottom: 6px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  background: rgba(0, 0, 0, 0.7);
+  border-radius: 3px;
+}
+
 /* The app's ToggleTranscriptButton. */
 .toggle {
   height: 20px;
@@ -485,5 +597,5 @@
 
 /* The demo's height before it loads. */
 .placeholder {
-  height: 562px;
+  height: 682px;
 }

@@ -41,6 +41,15 @@ import {
   PublishTranscriptParams,
   PublishTranscriptResponse,
   PublishedTranscriptSummary,
+  PublishRecordingParams,
+  PublishRecordingResponse,
+  RecorderAction,
+  RecorderAudio,
+  RecorderStatus,
+  RecordingConfig,
+  RecordingSession,
+  RecordingClip,
+  VersionRecordingClips,
   UpdateVersionStatusParams,
   UpdateVersionStatusResponse,
   DraftNote,
@@ -580,6 +589,110 @@ class ApiHandler {
     return this.get<PublishedTranscriptSummary[]>(
       `/playlists/${encodeURIComponent(playlistId)}/published-transcripts`
     );
+  }
+
+  /**
+   * How this deployment keeps recordings, or null when recording is off (the
+   * backend answers 404), which is how the app knows not to offer it.
+   */
+  async getRecordingConfig(): Promise<RecordingConfig | null> {
+    return this.getOrNullOn404<RecordingConfig>('/recording/config');
+  }
+
+  /** A session's recordings, oldest first; empty when recording is off. */
+  async getSessionRecordings(sessionId: string): Promise<RecordingSession[]> {
+    const recordings = await this.getOrNullOn404<RecordingSession[]>(
+      `/sessions/${encodeURIComponent(sessionId)}/recordings`
+    );
+    return recordings ?? [];
+  }
+
+  /** Recording clips per version of a playlist; empty when recording is off. */
+  async getPlaylistRecordingClips(
+    playlistId: string
+  ): Promise<VersionRecordingClips[]> {
+    const clips = await this.getOrNullOn404<VersionRecordingClips[]>(
+      `/playlists/${encodeURIComponent(playlistId)}/recordings`
+    );
+    return clips ?? [];
+  }
+
+  /**
+   * A clip's thumbnail as an object URL. Fetched rather than linked so the
+   * request carries the user's token.
+   */
+  async getRecordingClipThumbnailUrl(
+    clip: Pick<RecordingClip, 'recording_id' | 'version_id' | 'clip_index'>
+  ): Promise<string> {
+    const response = await this.axiosInstance.get<Blob>(
+      `/recordings/${encodeURIComponent(clip.recording_id)}/clips/` +
+        `${encodeURIComponent(clip.version_id)}/${clip.clip_index}/thumbnail`,
+      { responseType: 'blob' }
+    );
+    return URL.createObjectURL(response.data);
+  }
+
+  /**
+   * The sender connected to record a session, if any; not connected when
+   * recording is off.
+   */
+  async getSessionRecorder(sessionId: string): Promise<RecorderStatus> {
+    const status = await this.getOrNullOn404<RecorderStatus>(
+      `/sessions/${encodeURIComponent(sessionId)}/recorder`
+    );
+    return status ?? { connected: false };
+  }
+
+  /**
+   * Ask the session's recorder to start, pause, resume or stop recording.
+   * Resolves once it has; rejects with the recorder's reason in
+   * `response.data.detail`.
+   */
+  async requestRecorder(
+    sessionId: string,
+    action: RecorderAction,
+    audio?: RecorderAudio
+  ): Promise<RecorderStatus> {
+    return this.post<RecorderStatus>(
+      `/sessions/${encodeURIComponent(sessionId)}/recorder/${action}`,
+      // Only a start (or a resume, which is one) says whose microphone.
+      audio && (action === 'start' || action === 'resume')
+        ? { audio }
+        : undefined,
+      // Starting waits on the recorder's microphone and on transcription,
+      // which can outlast the default timeout.
+      { timeout: 60_000 }
+    );
+  }
+
+  /** Retry cutting a recording whose cut failed. */
+  async retryRecordingCut(recordingId: string): Promise<RecordingSession> {
+    return this.post<RecordingSession>(
+      `/recordings/${encodeURIComponent(recordingId)}/segment`
+    );
+  }
+
+  async publishRecording(
+    params: PublishRecordingParams
+  ): Promise<PublishRecordingResponse> {
+    return this.post<PublishRecordingResponse>(
+      `/playlists/${encodeURIComponent(params.playlistId)}/publish-recording`,
+      params.request,
+      // The request lasts as long as the clips take to upload to the
+      // tracking system, which can be far longer than the default timeout.
+      { timeout: 0 }
+    );
+  }
+
+  private async getOrNullOn404<T>(url: string): Promise<T | null> {
+    try {
+      return await this.get<T>(url);
+    } catch (error) {
+      const status = (error as { response?: { status?: number } } | null)
+        ?.response?.status;
+      if (status === 404) return null;
+      throw error;
+    }
   }
 
   async getQCChecks(params: GetQCChecksParams): Promise<NoteQCCheck[]> {

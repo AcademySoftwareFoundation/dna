@@ -1138,3 +1138,174 @@ class TestMongoDBStorageProvider:
         assert isinstance(result[0], NoteQCCheck)
         assert result[0].name == "Custom"
         mock_qc.find_one_and_update.assert_not_called()
+
+
+class TestRecordingSessionStorage:
+    """Recording session methods of the storage providers."""
+
+    @pytest.fixture
+    def provider(self):
+        return MongoDBStorageProvider()
+
+    @pytest.fixture
+    def collection(self, provider):
+        collection = mock.MagicMock()
+        mock_client = mock.MagicMock()
+        mock_client.dna.recording_sessions = collection
+        provider._client = mock_client
+        return collection
+
+    @staticmethod
+    def _doc(oid, **overrides):
+        doc = {
+            "_id": oid,
+            "session_id": "507f1f77bcf86cd799439011",
+            "source": "fake",
+            "state": "recording",
+            "t0": datetime(2026, 10, 14, 17, 0, 0),
+            "started_by": "user@test.com",
+            "clocks": {},
+            "tracks": [],
+            "parts": [],
+            "events": [],
+        }
+        doc.update(overrides)
+        return doc
+
+    @pytest.mark.asyncio
+    async def test_base_methods_raise_not_implemented(self):
+        provider = StorageProviderBase()
+        with pytest.raises(NotImplementedError):
+            await provider.create_recording_session({})
+        with pytest.raises(NotImplementedError):
+            await provider.get_recording_session("abc")
+        with pytest.raises(NotImplementedError):
+            await provider.get_recording_sessions_for_session("abc")
+        with pytest.raises(NotImplementedError):
+            await provider.update_recording_session("abc", {})
+        with pytest.raises(NotImplementedError):
+            await provider.append_recording_event("abc", {})
+
+    @pytest.mark.asyncio
+    async def test_create(self, provider, collection):
+        from bson import ObjectId
+
+        oid = ObjectId()
+        collection.insert_one = mock.AsyncMock(
+            return_value=mock.MagicMock(inserted_id=oid)
+        )
+        data = self._doc(oid)
+        del data["_id"]
+
+        created = await provider.create_recording_session(data)
+
+        assert created.id == str(oid)
+        assert created.state == "recording"
+        stored = collection.insert_one.await_args.args[0]
+        assert stored["created_at"] == stored["updated_at"]
+
+    @pytest.mark.asyncio
+    async def test_get(self, provider, collection):
+        from bson import ObjectId
+
+        oid = ObjectId()
+        collection.find_one = mock.AsyncMock(return_value=self._doc(oid))
+
+        found = await provider.get_recording_session(str(oid))
+
+        assert found.id == str(oid)
+        collection.find_one.assert_awaited_once_with({"_id": oid})
+
+    @pytest.mark.asyncio
+    async def test_get_missing_or_malformed_id(self, provider, collection):
+        from bson import ObjectId
+
+        collection.find_one = mock.AsyncMock(return_value=None)
+
+        assert await provider.get_recording_session(str(ObjectId())) is None
+        assert await provider.get_recording_session("not-an-id") is None
+        assert await provider.update_recording_session("not-an-id", {}) is None
+
+    @pytest.mark.asyncio
+    async def test_list_for_session_filters_by_state(self, provider, collection):
+        from bson import ObjectId
+
+        doc = self._doc(ObjectId())
+
+        async def docs():
+            yield doc
+
+        cursor = mock.MagicMock()
+        cursor.sort.return_value = docs()
+        collection.find.return_value = cursor
+
+        everything = await provider.get_recording_sessions_for_session("s1")
+        assert len(everything) == 1
+        collection.find.assert_called_with({"session_id": "s1"})
+
+        cursor.sort.return_value = docs()
+        await provider.get_recording_sessions_for_session("s1", states=["recording"])
+        collection.find.assert_called_with(
+            {"session_id": "s1", "state": {"$in": ["recording"]}}
+        )
+
+    @pytest.mark.asyncio
+    async def test_update_sets_fields(self, provider, collection):
+        from bson import ObjectId
+
+        oid = ObjectId()
+        collection.find_one_and_update = mock.AsyncMock(
+            return_value=self._doc(oid, state="awaiting_media", duration=12.0)
+        )
+
+        updated = await provider.update_recording_session(
+            str(oid), {"state": "awaiting_media", "duration": 12.0}
+        )
+
+        assert updated.duration == 12.0
+        update = collection.find_one_and_update.await_args.args[1]
+        assert update["$set"]["state"] == "awaiting_media"
+        assert "updated_at" in update["$set"]
+
+    @pytest.mark.asyncio
+    async def test_update_of_a_missing_recording(self, provider, collection):
+        from bson import ObjectId
+
+        collection.find_one_and_update = mock.AsyncMock(return_value=None)
+
+        assert await provider.update_recording_session(str(ObjectId()), {}) is None
+
+    @pytest.mark.asyncio
+    async def test_append_event_pushes_onto_the_log(self, provider, collection):
+        from bson import ObjectId
+
+        oid = ObjectId()
+        collection.find_one_and_update = mock.AsyncMock(return_value=self._doc(oid))
+        event = {"version_id": "100"}
+
+        await provider.append_recording_event(str(oid), event)
+
+        update = collection.find_one_and_update.await_args.args[1]
+        assert update["$push"] == {"events": event}
+        assert "updated_at" in update["$set"]
+
+    @pytest.mark.asyncio
+    async def test_update_all_in_a_state(self, provider, collection):
+        collection.update_many = mock.AsyncMock(
+            return_value=mock.MagicMock(modified_count=3)
+        )
+
+        changed = await provider.update_recording_sessions_in_state(
+            "segmenting", {"state": "failed"}
+        )
+
+        assert changed == 3
+        query, update = collection.update_many.await_args.args
+        assert query == {"state": "segmenting"}
+        assert update["$set"]["state"] == "failed"
+        assert "updated_at" in update["$set"]
+
+    @pytest.mark.asyncio
+    async def test_base_update_all_in_a_state_raises_not_implemented(self):
+        with pytest.raises(NotImplementedError):
+            await StorageProviderBase().update_recording_sessions_in_state("x", {})

@@ -64,6 +64,14 @@ class UserSettingsUpdate(BaseModel):
         "'in_room'; empty string means follow the deployment default (see "
         "`GET /transcription/capabilities`)",
     )
+    recording_folder: Optional[str] = Field(
+        default=None,
+        max_length=1024,
+        description="Folder on the DNA server where recordings this user "
+        "starts are kept; empty string means the deployment's default (see "
+        "`GET /recording/config`). Rejected with 422 if the deployment does "
+        "not allow it.",
+    )
 
 
 class UserSettings(BaseModel):
@@ -85,5 +93,7 @@ class UserSettings(BaseModel):
     # "" follows the deployment default, so changing DNA_DEFAULT_MEETING_MODE
     # reaches every user who has not picked a mode themselves.
     meeting_mode: str = ""
+    # "" keeps recordings in the deployment's default folder.
+    recording_folder: str = ""
     updated_at: datetime
     created_at: datetime

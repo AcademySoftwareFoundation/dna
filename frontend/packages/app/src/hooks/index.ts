@@ -107,3 +107,14 @@ export {
   SELECTED_ENTITY_FIELDS_STORAGE_KEY,
 } from './useEntityFields';
 export type { EntityFieldTarget } from './useEntityFields';
+
+export {
+  useRecordingConfig,
+  useRecordingActive,
+  usePlaylistRecordingClips,
+  usePublishRecording,
+  useSessionRecordings,
+  useSessionRecorder,
+  useRequestRecorder,
+  useRetryRecordingCut,
+} from './useRecordings';

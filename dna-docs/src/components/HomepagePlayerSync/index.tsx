@@ -114,7 +114,7 @@ export default function HomepagePlayerSync(): ReactNode {
               Any player that can make an HTTP call can do this, whether it&apos;s RV, a
               studio&apos;s in-house viewer or a web player. Desktop players sign in through DNA&apos;s
               own sign-in page, which hands the sign-in and show straight to the app.{' '}
-              <Link to="/docs/7-rv-integration">An RV package</Link> and{' '}
+              <Link to="/docs/8-rv-integration">An RV package</Link> and{' '}
               <Link to="/docs/hiero-integration">a Hiero plugin</Link> have been built to link DNA
               with RV and Hiero.
             </p>

@@ -11,6 +11,7 @@ const TRANSCRIPTION_KEY = 'dna-transcription-enabled';
 const AI_KEY = 'dna-ai-enabled';
 const IN_REVIEW_KEY = 'dna-in-review-enabled';
 const SESSIONS_KEY = 'dna-sessions-enabled';
+const RECORDING_KEY = 'dna-recording-enabled';
 
 function readEnvOverride(envValue: string | undefined): boolean | null {
   if (envValue === 'true') return true;
@@ -24,12 +25,19 @@ const ENV_TRANSCRIPTION = readEnvOverride(
 const ENV_IN_REVIEW = readEnvOverride(import.meta.env.VITE_FEATURE_IN_REVIEW);
 const ENV_AI = readEnvOverride(import.meta.env.VITE_FEATURE_AI);
 const ENV_SESSIONS = readEnvOverride(import.meta.env.VITE_FEATURE_SESSIONS);
+const ENV_RECORDING = readEnvOverride(import.meta.env.VITE_FEATURE_RECORDING);
 
 interface FeatureFlagsContextValue {
   transcriptionEnabled: boolean;
   aiEnabled: boolean;
   inReviewEnabled: boolean;
   sessionsEnabled: boolean;
+  /**
+   * Whether this user wants recording shown. Only has an effect where the
+   * deployment has recording switched on.
+   */
+  recordingEnabled: boolean;
+  recordingLocked: boolean;
   transcriptionLocked: boolean;
   aiLocked: boolean;
   inReviewLocked: boolean;
@@ -41,6 +49,7 @@ interface FeatureFlagsContextValue {
   setAiEnabled: (enabled: boolean) => void;
   setInReviewEnabled: (enabled: boolean) => void;
   setSessionsEnabled: (enabled: boolean) => void;
+  setRecordingEnabled: (enabled: boolean) => void;
 }
 
 const FeatureFlagsContext = createContext<FeatureFlagsContextValue | null>(
@@ -70,6 +79,12 @@ export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
     if (ENV_SESSIONS !== null) return ENV_SESSIONS;
     const stored = localStorage.getItem(SESSIONS_KEY);
     return stored === null ? false : stored === 'true';
+  });
+
+  const [recordingEnabled, setRecordingState] = useState(() => {
+    if (ENV_RECORDING !== null) return ENV_RECORDING;
+    const stored = localStorage.getItem(RECORDING_KEY);
+    return stored === null ? true : stored === 'true';
   });
 
   // Russian-doll dependency: AI ⊆ Transcription ⊆ In Review.
@@ -102,6 +117,12 @@ export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
     setSessionsState(enabled);
   }, []);
 
+  const setRecordingEnabled = useCallback((enabled: boolean) => {
+    if (ENV_RECORDING !== null) return;
+    localStorage.setItem(RECORDING_KEY, String(enabled));
+    setRecordingState(enabled);
+  }, []);
+
   return (
     <FeatureFlagsContext.Provider
       value={{
@@ -109,6 +130,8 @@ export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
         aiEnabled,
         inReviewEnabled,
         sessionsEnabled,
+        recordingEnabled,
+        recordingLocked: ENV_RECORDING !== null,
         transcriptionLocked: ENV_TRANSCRIPTION !== null || aiEnabled,
         aiLocked: ENV_AI !== null,
         inReviewLocked: ENV_IN_REVIEW !== null || transcriptionEnabled,
@@ -126,6 +149,7 @@ export function FeatureFlagsProvider({ children }: { children: ReactNode }) {
         setAiEnabled,
         setInReviewEnabled,
         setSessionsEnabled,
+        setRecordingEnabled,
       }}
     >
       {children}

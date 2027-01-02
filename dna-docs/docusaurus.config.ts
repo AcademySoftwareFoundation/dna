@@ -353,12 +353,16 @@ const config: Config = {
               to: '/docs/5-transcription',
             },
             {
+              label: 'Recording',
+              to: '/docs/6-recording',
+            },
+            {
               label: 'AI Integration',
-              to: '/docs/6-ai',
+              to: '/docs/7-ai',
             },
             {
               label: 'RV Integration',
-              to: '/docs/7-rv-integration',
+              to: '/docs/8-rv-integration',
             },
             {
               label: 'Hiero Integration',
@@ -366,15 +370,15 @@ const config: Config = {
             },
             {
               label: 'Publishing',
-              to: '/docs/8-publishing',
+              to: '/docs/9-publishing',
             },
             {
               label: 'Note Quality Control',
-              to: '/docs/9-note-qc',
+              to: '/docs/10-note-qc',
             },
             {
               label: 'Settings',
-              to: '/docs/10-settings',
+              to: '/docs/11-settings',
             },
           ],
         },

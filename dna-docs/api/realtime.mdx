@@ -43,6 +43,7 @@ Two frame shapes arrive.
 | `transcription.error` | The provider reports `failed` or `stopped` | Same payload as the triggering `bot.status_changed` |
 | `segment.updated` | A user edits or reverts a stored transcript segment (`PATCH /transcription/segments/{playlist_id}/{version_id}/{segment_id}` or its `/revert`) | `playlist_id`, `version_id`, and `segment`, the full stored segment after the change |
 | `speakers.renamed` | A speaker is renamed across a session (`POST /transcription/speaker-renames/{playlist_id}`) | `playlist_ids` covered by the rename, `original`, `name`. Many segments change at once, so reload them with `GET /transcription/segments/{playlist_id}/{version_id}` |
+| `recording.status_changed` | A recording of a session starts, stops or fails (`POST /sessions/{session_id}/recordings`, `POST /recordings/{recording_id}/stop`). Only sent when `DNA_ENABLE_AV_RECORDING=true` | `recording_id`, `session_id`, `state` (`recording`, `awaiting_media`, `segmenting`, `ready` or `failed`), and `error`, which is null unless it failed |
 
 ### Transcript frames
 

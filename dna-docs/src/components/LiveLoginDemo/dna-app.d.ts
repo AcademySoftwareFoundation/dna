@@ -147,6 +147,17 @@ declare module '@dna-app/components/TranscriptionMenu' {
   }): ReactNode;
 }
 
+declare module '@dna-app/components/RecordingStatus' {
+  import type {ReactNode} from 'react';
+
+  /** The sidebar's Recording button and its menu. */
+  export function RecordingStatus(props: {
+    /** The DNA session whose recorder (RV) the menu asks. */
+    sessionId: string | null | undefined;
+    collapsed?: boolean;
+  }): ReactNode;
+}
+
 declare module '@dna-app/components/AssistantNote' {
   import type {ReactNode} from 'react';
 

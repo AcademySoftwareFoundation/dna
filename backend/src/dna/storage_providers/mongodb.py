@@ -23,6 +23,7 @@ from dna.models.qc_check import (
     NoteQCCheckCreate,
     NoteQCCheckUpdate,
 )
+from dna.models.recording_session import RecordingSession
 from dna.models.session import Session
 from dna.models.stored_segment import (
     SpeakerRename,
@@ -90,6 +91,10 @@ class MongoDBStorageProvider(StorageProviderBase):
             [("playlist_ids", 1)],
             name="sessions_by_playlist",
         )
+        await self.recording_sessions_collection.create_index(
+            [("session_id", 1), ("state", 1)],
+            name="recording_sessions_by_session",
+        )
         self._indexes_ensured = True
 
     @property
@@ -123,6 +128,15 @@ class MongoDBStorageProvider(StorageProviderBase):
         doc = dict(doc)
         doc["_id"] = str(doc["_id"])
         return Session(**doc)
+
+    @property
+    def recording_sessions_collection(self) -> Any:
+        return self.db.recording_sessions
+
+    def _doc_to_recording_session(self, doc: dict[str, Any]) -> RecordingSession:
+        doc = dict(doc)
+        doc["_id"] = str(doc["_id"])
+        return RecordingSession(**doc)
 
     @property
     def user_settings_collection(self) -> Any:
@@ -635,6 +649,7 @@ class MongoDBStorageProvider(StorageProviderBase):
             "prodtrack_page_type": "version",
             "transcription_language": "en",
             "meeting_mode": "",
+            "recording_folder": "",
         }
         set_on_insert = {
             "created_at": now,
@@ -742,6 +757,75 @@ class MongoDBStorageProvider(StorageProviderBase):
         )
         result["_id"] = str(result["_id"])
         return PublishedTranscript(**result)
+
+    async def create_recording_session(self, data: dict[str, Any]) -> RecordingSession:
+        now = datetime.now(timezone.utc)
+        doc = {**data, "created_at": now, "updated_at": now}
+        result = await self.recording_sessions_collection.insert_one(doc)
+        doc["_id"] = result.inserted_id
+        return self._doc_to_recording_session(doc)
+
+    async def get_recording_session(
+        self, recording_id: str
+    ) -> Optional[RecordingSession]:
+        if not ObjectId.is_valid(recording_id):
+            return None
+        doc = await self.recording_sessions_collection.find_one(
+            {"_id": ObjectId(recording_id)}
+        )
+        if doc is None:
+            return None
+        return self._doc_to_recording_session(doc)
+
+    async def get_recording_sessions_for_session(
+        self, session_id: str, states: Optional[list[str]] = None
+    ) -> list[RecordingSession]:
+        query: dict[str, Any] = {"session_id": session_id}
+        if states is not None:
+            query["state"] = {"$in": states}
+        cursor = self.recording_sessions_collection.find(query).sort("_id", 1)
+        results = []
+        async for doc in cursor:
+            results.append(self._doc_to_recording_session(doc))
+        return results
+
+    async def _update_recording_session(
+        self, recording_id: str, update: dict[str, Any]
+    ) -> Optional[RecordingSession]:
+        if not ObjectId.is_valid(recording_id):
+            return None
+        update.setdefault("$set", {})["updated_at"] = datetime.now(timezone.utc)
+        doc = await self.recording_sessions_collection.find_one_and_update(
+            {"_id": ObjectId(recording_id)},
+            update,
+            return_document=ReturnDocument.AFTER,
+        )
+        if doc is None:
+            return None
+        return self._doc_to_recording_session(doc)
+
+    async def update_recording_session(
+        self, recording_id: str, update_fields: dict[str, Any]
+    ) -> Optional[RecordingSession]:
+        return await self._update_recording_session(
+            recording_id, {"$set": dict(update_fields)}
+        )
+
+    async def update_recording_sessions_in_state(
+        self, state: str, update_fields: dict[str, Any]
+    ) -> int:
+        result = await self.recording_sessions_collection.update_many(
+            {"state": state},
+            {"$set": {**update_fields, "updated_at": datetime.now(timezone.utc)}},
+        )
+        return result.modified_count
+
+    async def append_recording_event(
+        self, recording_id: str, event: dict[str, Any]
+    ) -> Optional[RecordingSession]:
+        return await self._update_recording_session(
+            recording_id, {"$push": {"events": event}}
+        )
 
     async def get_qc_checks(self, user_email: str) -> list[NoteQCCheck]:
         query = {"user_email": user_email}

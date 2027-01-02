@@ -185,6 +185,11 @@ export function TranscriptionDemoProvider({
   );
 }
 
+/** The pretend session if the component is inside one (the level meter is shared). */
+export function useTranscriptionDemoIfAny(): TranscriptionDemoState | null {
+  return useContext(TranscriptionDemoContext);
+}
+
 /** The pretend session, for the demo around the menu (guide and transcript feed). */
 export function useTranscriptionDemo(): TranscriptionDemoState {
   const ctx = useContext(TranscriptionDemoContext);
