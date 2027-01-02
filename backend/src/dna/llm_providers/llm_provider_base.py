@@ -135,6 +135,10 @@ class LLMProviderBase:
         """Construct an instance of the LLM provider's client."""
         raise NotImplementedError(f"{self.__class__.__name__} isn't configured.")
 
+    def _extra_completion_params(self) -> dict[str, Any]:
+        """Provider-specific parameters added to every chat-completion request."""
+        return {}
+
     def _substitute_template(
         self,
         prompt: str,
@@ -221,6 +225,7 @@ class LLMProviderBase:
             ],
             temperature=0.7,
             max_tokens=1024,
+            **self._extra_completion_params(),
         )
 
         return response.choices[0].message.content or ""
@@ -249,6 +254,7 @@ class LLMProviderBase:
                 tool_choice="auto",
                 temperature=temperature,
                 max_tokens=2048,
+                **self._extra_completion_params(),
             )
             choice = response.choices[0]
             msg = choice.message
@@ -292,6 +298,7 @@ class LLMProviderBase:
                 tool_choice="auto",
                 temperature=temperature,
                 max_tokens=2048,
+                **self._extra_completion_params(),
             )
             choice = response.choices[0]
             msg = choice.message
@@ -327,6 +334,7 @@ class LLMProviderBase:
                 tool_choice="none",
                 temperature=temperature,
                 max_tokens=2048,
+                **self._extra_completion_params(),
             )
             final_msg = response.choices[0].message
             messages.append(
@@ -354,6 +362,7 @@ class LLMProviderBase:
             response_model=response_model,
             temperature=temperature,
             max_tokens=2048,
+            **self._extra_completion_params(),
         )
 
 

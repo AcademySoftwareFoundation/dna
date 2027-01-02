@@ -1,6 +1,8 @@
 """Tests for the Custom LLM provider."""
 
-from unittest.mock import patch
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from dna.llm_providers.custom_provider import CustomProvider
 
@@ -62,3 +64,56 @@ class TestCustomProviderInit:
             base_url="https://example.test/v1/",
             timeout=45.0,
         )
+
+
+class TestCustomProviderReasoningEffort:
+    """Tests for CUSTOM_LLM_REASONING_EFFORT."""
+
+    @staticmethod
+    def _provider():
+        provider = CustomProvider(api_key="test-key", model="custom-model")
+        response = MagicMock()
+        response.choices[0].message.content = "A note."
+        response.choices[0].message.tool_calls = None
+        provider._client = MagicMock()
+        provider._client.chat.completions.create = AsyncMock(return_value=response)
+        return provider, provider._client.chat.completions.create
+
+    @pytest.mark.parametrize("env", [{}, {"CUSTOM_LLM_REASONING_EFFORT": ""}])
+    async def test_not_sent_when_unset(self, env):
+        """Servers that reject the parameter must not receive it by default."""
+        with patch.dict("os.environ", env, clear=True):
+            provider, create = self._provider()
+            await provider.generate_note("p", "t", "c", "n")
+
+        assert "reasoning_effort" not in create.call_args.kwargs
+
+    async def test_sent_for_notes_and_tool_use(self):
+        """Both note generation and the tool loop send the configured value."""
+        with patch.dict(
+            "os.environ", {"CUSTOM_LLM_REASONING_EFFORT": "none"}, clear=True
+        ):
+            provider, create = self._provider()
+            await provider.generate_note("p", "t", "c", "n")
+            await provider.generate_with_tools("s", "u", [], AsyncMock())
+
+        assert [c.kwargs["reasoning_effort"] for c in create.call_args_list] == [
+            "none",
+            "none",
+        ]
+
+    @patch("dna.llm_providers.llm_provider_base.instructor.from_openai")
+    async def test_sent_for_structured_extraction(self, mock_from_openai):
+        """QC checks send it in the tool phase and the structured extraction."""
+        extract = AsyncMock()
+        mock_from_openai.return_value.chat.completions.create = extract
+        with patch.dict(
+            "os.environ", {"CUSTOM_LLM_REASONING_EFFORT": "none"}, clear=True
+        ):
+            provider, create = self._provider()
+            await provider.generate_structured_with_tools(
+                "s", "u", [], AsyncMock(), response_model=MagicMock
+            )
+
+        assert create.call_args.kwargs["reasoning_effort"] == "none"
+        assert extract.call_args.kwargs["reasoning_effort"] == "none"

@@ -36,7 +36,7 @@ Configure the backend LLM with the `LLM_PROVIDER` environment variable. The back
 |-------|----------|--------------------------------|--------------------------------|
 | `openai` | OpenAI (default) | `OPENAI_API_KEY` | `OPENAI_MODEL` (default: `gpt-4o-mini`), `OPENAI_TIMEOUT` (default: `30.0`) |
 | `gemini` | Google Gemini via the OpenAI-compatible endpoint | `GEMINI_API_KEY` | `GEMINI_MODEL` (default: `gemini-2.5-flash`), `GEMINI_TIMEOUT` (default: `30.0`), `GEMINI_URL` (default: `https://generativelanguage.googleapis.com/v1beta/openai/`) |
-| `custom` | Custom OpenAI Compatible LLM Provider | `CUSTOM_LLM_URL` (if not using ollama), `CUSTOM_LLM_MODEL` (default: `llama3.2:latest`) | `CUSTOM_LLM_API_KEY` |
+| `custom` | Custom OpenAI Compatible LLM Provider | `CUSTOM_LLM_URL` (if not using ollama), `CUSTOM_LLM_MODEL` (default: `llama3.2:latest`) | `CUSTOM_LLM_API_KEY`, `CUSTOM_LLM_TIMEOUT` (default: `30.0`), `CUSTOM_LLM_REASONING_EFFORT` (unset by default; `none` turns off thinking in models that think by default, which is much faster on local hardware) |
 
 - **Local development:** If you do not set `LLM_PROVIDER`, the backend uses `openai`.
 - **Switching providers:** Set `LLM_PROVIDER` and only the matching provider variables for the provider you want to use.

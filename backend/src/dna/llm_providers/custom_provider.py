@@ -31,6 +31,17 @@ class CustomProvider(LLMProviderBase):
             timeout=self.timeout,
         )
 
+    def _extra_completion_params(self) -> dict[str, Any]:
+        """Send ``reasoning_effort`` when configured.
+
+        ``none`` turns off thinking in models that think by default. Thinking
+        is slow on local hardware and counts toward ``max_tokens``, so it can
+        leave a note cut off or empty. Unset by default because not every
+        server accepts the parameter.
+        """
+        effort = os.getenv(f"{self.LLM_PROVIDER_NAME}_REASONING_EFFORT", "").strip()
+        return {"reasoning_effort": effort} if effort else {}
+
     async def get_available_models(self) -> dict[str, Any]:
         """Fetch available models from Custom OpenAI Compatible API."""
         try:
